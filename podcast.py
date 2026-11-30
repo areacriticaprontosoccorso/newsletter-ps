@@ -44,6 +44,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta
@@ -1582,6 +1583,149 @@ def carica_video(percorso, descrizione, titolo, quando):
         return json.loads(r.read().decode("utf-8"))
 
 
+ATTESA_VERIFICA_S = 300      # quanto aspettare che Facebook finisca di elaborare il video
+PAUSA_VERIFICA_S = 15
+TOLLERANZA_DURATA = 0.10     # un video piu' corto del file di oltre il 10% (e 5 s) e' considerato tagliato
+
+
+def _graph_json(metodo, url, corpo=None, intestazioni=None, timeout=None):
+    """Una chiamata a Facebook, risposta JSON come dizionario. Solleva HTTPError / URLError."""
+    req = urllib.request.Request(url, data=corpo, headers=intestazioni or {}, method=metodo)
+    with urllib.request.urlopen(req, timeout=timeout or max(cfg.FB_TIMEOUT, 300)) as r:
+        return json.loads(r.read().decode("utf-8") or "{}")
+
+
+def _durata_file(percorso):
+    """Durata in secondi del file (ffprobe), None se non si legge."""
+    try:
+        return float(subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", percorso],
+            check=True, capture_output=True, text=True).stdout.strip())
+    except (subprocess.CalledProcessError, ValueError, OSError):
+        return None
+
+
+def verifica_video_facebook(video_id, durata_file, attesa_max=None):
+    """Aspetta che Facebook abbia elaborato il video e ne confronta la durata con quella del file.
+    ("ok", secondi) | ("corto", secondi) | ("errore", None: elaborazione fallita) |
+    ("illeggibile", None: non si riesce a leggerlo, nessun giudizio)."""
+    scadenza = time.time() + (ATTESA_VERIFICA_S if attesa_max is None else attesa_max)
+    url = (f"https://graph.facebook.com/{cfg.FB_API_VERSION}/{video_id}?fields=length,status"
+           f"&access_token={cfg.FB_PAGE_TOKEN}")
+    while True:
+        try:
+            dati = _graph_json("GET", url, timeout=60)
+        except Exception as e:
+            log.warning(f"Podcast: durata del video su Facebook non leggibile ({str(e)[:160]})")
+            return "illeggibile", None
+        stato = ((dati.get("status") or {}).get("video_status") or "").lower()
+        if stato == "error":
+            return "errore", None
+        lung = dati.get("length")
+        if stato == "ready" and lung:
+            break
+        if time.time() >= scadenza:
+            if lung and stato in ("", "ready"):
+                break
+            log.warning(f"Podcast: il video e' ancora in elaborazione su Facebook (stato '{stato}'): non verificato")
+            return "illeggibile", None
+        time.sleep(PAUSA_VERIFICA_S)
+    lung = float(lung)
+    if durata_file and lung < durata_file - max(5.0, durata_file * TOLLERANZA_DURATA):
+        return "corto", lung
+    return "ok", lung
+
+
+def elimina_video_facebook(video_id):
+    try:
+        r = _graph_json("DELETE", f"https://graph.facebook.com/{cfg.FB_API_VERSION}/{video_id}"
+                                  f"?access_token={cfg.FB_PAGE_TOKEN}", timeout=60)
+        return bool(r.get("success", True))
+    except Exception as e:
+        log.warning(f"Podcast: video {video_id} non eliminato ({str(e)[:160]})")
+        return False
+
+
+def _multipart_pezzo(campi, nome_campo, nome_file, dati):
+    conf = uuid.uuid4().hex
+    parti = [f'--{conf}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8")
+             for k, v in campi.items()]
+    parti += [f'--{conf}\r\nContent-Disposition: form-data; name="{nome_campo}"; '
+              f'filename="{nome_file}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode("utf-8"),
+              dati, b"\r\n", f"--{conf}--\r\n".encode("utf-8")]
+    return b"".join(parti), f"multipart/form-data; boundary={conf}"
+
+
+def carica_video_a_blocchi(percorso, descrizione, titolo, quando):
+    """Caricamento a blocchi di Facebook (start / transfer / finish): piu' robusto dell'invio unico.
+    Stesso risultato di carica_video: {"id": ...}."""
+    url = f"https://graph-video.facebook.com/{cfg.FB_API_VERSION}/{cfg.FB_PAGE_ID}/videos"
+
+    def modulo(campi):
+        return (urllib.parse.urlencode(campi).encode("utf-8"),
+                {"Content-Type": "application/x-www-form-urlencoded"})
+
+    grandezza = os.path.getsize(percorso)
+    corpo, testa = modulo({"upload_phase": "start", "file_size": grandezza, "access_token": cfg.FB_PAGE_TOKEN})
+    avvio = _graph_json("POST", url, corpo, testa)
+    sessione, video_id = avvio["upload_session_id"], avvio["video_id"]
+    inizio, fine = int(avvio["start_offset"]), int(avvio["end_offset"])
+    with open(percorso, "rb") as f:
+        giri = 0
+        while inizio < fine:
+            giri += 1
+            if giri > 200:
+                raise RuntimeError("troppi blocchi")
+            f.seek(inizio)
+            pezzo = f.read(fine - inizio)
+            corpo, ctype = _multipart_pezzo(
+                {"upload_phase": "transfer", "upload_session_id": sessione, "start_offset": inizio,
+                 "access_token": cfg.FB_PAGE_TOKEN}, "video_file_chunk", os.path.basename(percorso), pezzo)
+            r = _graph_json("POST", url, corpo, {"Content-Type": ctype})
+            inizio, fine = int(r["start_offset"]), int(r["end_offset"])
+    campi = {"upload_phase": "finish", "upload_session_id": sessione, "access_token": cfg.FB_PAGE_TOKEN,
+             "description": descrizione, "title": titolo}
+    if quando:
+        campi.update(published="false", scheduled_publish_time=str(int(quando.timestamp())))
+    corpo, testa = modulo(campi)
+    fin = _graph_json("POST", url, corpo, testa)
+    if fin.get("success") is False:
+        raise RuntimeError("Facebook non ha completato il caricamento")
+    return {"id": video_id}
+
+
+def verifica_o_ricarica(post_id, video, descrizione, titolo, quando):
+    """Dopo il caricamento controlla che Facebook abbia tutto il video. Se e' tagliato (o l'elaborazione
+    e' fallita) lo elimina e lo ricarica una volta a blocchi. L'id del video da tenere, o None."""
+    durata = _durata_file(video)
+    esito, lung = verifica_video_facebook(post_id, durata)
+    if esito == "ok":
+        log.info(f"Podcast: video su Facebook controllato ({lung:.0f} s su {durata:.0f} s)")
+        return post_id
+    if esito == "illeggibile":
+        return post_id
+    motivo = (f"{lung:.0f} s invece di {durata:.0f} s" if esito == "corto"
+              else "elaborazione fallita su Facebook")
+    log.warning(f"Podcast: video su Facebook tagliato o guasto ({motivo}): lo ricarico a blocchi")
+    if not elimina_video_facebook(post_id):
+        log.error(f"Podcast: il video {post_id} su Facebook e' tagliato ({motivo}) e non si riesce a eliminarlo: "
+                  "sostituirlo a mano dalla mail")
+        return post_id
+    try:
+        nuovo = carica_video_a_blocchi(video, descrizione, titolo, quando).get("id")
+    except Exception as e:
+        log.error(f"Podcast: ricaricamento a blocchi fallito ({str(e)[:200]}): il video non e' su Facebook, "
+                  "pubblicarlo a mano dalla mail")
+        return None
+    esito, lung = verifica_video_facebook(nuovo, durata)
+    if esito in ("corto", "errore"):
+        log.error(f"Podcast: anche dopo il ricaricamento il video su Facebook non e' completo "
+                  f"({'%.0f s' % lung if lung else 'elaborazione fallita'}): controllare a mano")
+    else:
+        log.info(f"Podcast: video ricaricato a blocchi su Facebook -> {nuovo}")
+    return nuovo
+
+
 def pubblica_foto(immagine, messaggio, quando):
     """Il post del primo articolo come prima: foto non pubblicata + post di feed."""
     r = nr._fb_post(f"{cfg.FB_PAGE_ID}/photos", {"published": "false"}, file_path=immagine)
@@ -1641,8 +1785,11 @@ def pubblica():
         try:
             r = carica_video(video, messaggio_video, titolo, quando)
             post_id = r.get("id")
-            link = f"https://www.facebook.com/{cfg.FB_PAGE_ID}/videos/{post_id}"
-            log.info(f"Podcast: video {'programmato' if quando else 'pubblicato'} -> {post_id}")
+            if post_id:
+                post_id = verifica_o_ricarica(post_id, video, messaggio_video, titolo, quando)
+            if post_id:
+                link = f"https://www.facebook.com/{cfg.FB_PAGE_ID}/videos/{post_id}"
+                log.info(f"Podcast: video {'programmato' if quando else 'pubblicato'} -> {post_id}")
         except urllib.error.HTTPError as e:
             log.error(f"Podcast: caricamento video HTTP {e.code}: "
                       f"{e.read().decode('utf-8', 'replace')[:400]}")
