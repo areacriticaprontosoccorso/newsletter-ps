@@ -8,7 +8,8 @@ Workflow di EM, POCUS e NIV (file identico nei tre repository), opzione `ripubbl
      di questa settimana: si riconosce dall'archivio, che ha "dry_run": false);
   2. rimette nella cartella del repo archivio/, immagini/ e podcast/ di quella corsa;
   3. rigenera le schede e i Reel con il codice attuale (codifica compresa) e pubblica solo le voci
-     di RIPUBBLICA_COSA: ig_schede, fb_schede, x, yt_schede, ig_podcast, fb_podcast, yt_podcast, yt_completo, li_podcast (carosello: 'carosello').
+     di RIPUBBLICA_COSA: ig_schede, fb_schede, x, yt_schede, ig_podcast, fb_podcast, yt_podcast, yt_completo, li_podcast (carosello: 'carosello'). La voce 'email' (solo POCUS)
+     rimanda la sola mail ai destinatari, se e' fallita: va usata solo in quel caso.
 
 Gli articoli, il podcast e le didascalie sono quelli della corsa originale: nessuna chiamata a
 Claude o a Gemini. Con DRY_RUN=1 prepara i file senza pubblicare.
@@ -38,7 +39,7 @@ except ImportError:
 
 log = logging.getLogger("ripubblica")
 
-VOCI = ("carosello", "ig_schede", "fb_schede", "x", "yt_schede", "ig_podcast", "fb_podcast", "yt_podcast", "yt_completo", "li_podcast")
+VOCI = ("carosello", "ig_schede", "fb_schede", "x", "yt_schede", "ig_podcast", "fb_podcast", "yt_podcast", "yt_completo", "li_podcast", "email")
 # Voci predefinite: quelle che di solito falliscono. In config.py (RIPUBBLICA_PREDEFINITE) si adattano
 # al repository (POCUS non ha il podcast). fb_podcast non e' predefinito: ripubblicarlo crea doppioni.
 PREDEFINITE = getattr(cfg, "RIPUBBLICA_PREDEFINITE", "ig_schede,ig_podcast")
@@ -84,19 +85,42 @@ def corsa_valida(dati, settimana=None):
     return settimana is None or int(dati.get("settimana", -1)) == int(settimana)
 
 
-def scarica(run_id=None, repo=None, base=None):
+def email_fallita(radice):
+    """True se nel log della corsa l'ultima riga '=== Email: ...' dice FALLITO; False se dice OK;
+    None se il log o la riga non ci sono."""
+    esito = None
+    for percorso in glob.glob(os.path.join(radice, "*.log")):
+        try:
+            with open(percorso, encoding="utf-8", errors="replace") as f:
+                for riga in f:
+                    if "=== Email: FALLITO ===" in riga:
+                        esito = True
+                    elif "=== Email: OK ===" in riga:
+                        esito = False
+        except OSError:
+            continue
+    return esito
+
+
+def scarica(run_id=None, repo=None, base=None, solo_email=False):
     """Scarica l'artifact della corsa da ripubblicare. Restituisce la radice dell'artifact (la
     cartella che contiene archivio/). Con run_id usa quella corsa; senza, cerca fra le ultime
-    corse riuscite quella vera di questa settimana."""
+    corse riuscite quella vera di questa settimana. Con `solo_email` cerca la corsa con la mail
+    FALLITA (che di solito e' una corsa rossa) e salta quelle in cui la mail e' partita: cosi' non si
+    rimanda a chi l'ha gia' ricevuta."""
     repo = repo or os.environ["GITHUB_REPOSITORY"]
     base = base or tempfile.mkdtemp(prefix="ripubblica-")
     if run_id:
         candidati, settimana = [str(run_id)], None
     else:
-        corse = json.loads(_gh("run", "list", "-R", repo, "--workflow", nome_workflow(), "--status",
-                               "success", "-L", "20", "--json", "databaseId"))
+        argomenti = ["run", "list", "-R", repo, "--workflow", nome_workflow(), "-L", "20",
+                     "--json", "databaseId,conclusion"]
+        if not solo_email:
+            argomenti += ["--status", "success"]
+        corse = json.loads(_gh(*argomenti))
         attuale = os.environ.get("GITHUB_RUN_ID", "")
-        candidati = [str(c["databaseId"]) for c in corse if str(c["databaseId"]) != attuale]
+        candidati = [str(c["databaseId"]) for c in corse if str(c["databaseId"]) != attuale
+                     and (not solo_email or c.get("conclusion") in ("success", "failure"))]
         settimana = date.today().isocalendar()[1]
     for rid in candidati:
         dest = os.path.join(base, rid)
@@ -106,13 +130,25 @@ def scarica(run_id=None, repo=None, base=None):
             log.info(f"  corsa {rid}: artifact non scaricabile ({(e.stderr or '').strip()[:120]})")
             continue
         percorso, dati = archivio_della_corsa(dest)
+        radice = os.path.dirname(os.path.dirname(percorso)) if percorso else dest
+        if solo_email and corsa_valida(dati, settimana):
+            fallita = email_fallita(radice)
+            if run_id and fallita is False:
+                log.warning(f"Corsa {rid}: nel log la mail risulta GIA' PARTITA; la rimando perche' hai "
+                            "indicato tu il numero del run")
+            elif not run_id and not fallita:
+                log.info(f"  corsa {rid}: la mail "
+                         + ("e' gia' partita" if fallita is False else "non risulta fallita") + ", la salto")
+                shutil.rmtree(dest, ignore_errors=True)
+                continue
         if corsa_valida(dati, settimana):
             log.info(f"Corsa da ripubblicare: {rid} (settimana {dati['settimana']}/{dati['anno']}, "
                      f"{len(dati['pubblicati'])} articoli)")
             return os.path.dirname(os.path.dirname(percorso))
         log.info(f"  corsa {rid}: " + ("prova o altra settimana, la salto" if dati else "senza archivio"))
         shutil.rmtree(dest, ignore_errors=True)
-    raise RuntimeError("nessuna corsa vera di questa settimana da ripubblicare"
+    raise RuntimeError("nessuna corsa vera di questa settimana " +
+                       ("con la mail fallita " if solo_email else "") + "da ripubblicare"
                        + (f" (run {run_id})" if run_id else ""))
 
 
@@ -133,21 +169,36 @@ def main():
     voci = voci_da_ripubblicare(os.environ.get("RIPUBBLICA_COSA", ""))
     log.info(f"=== Ripubblicazione: {', '.join(sorted(voci))}"
              f"{' (prova a vuoto)' if cfg.DRY_RUN else ''} ===")
-    radice = scarica(os.environ.get("RUN_ID", "").strip() or None)
+    radice = scarica(os.environ.get("RUN_ID", "").strip() or None, solo_email=(voci == {"email"}))
     rimetti_file(radice)
     _, dati = archivio_della_corsa(".")
     articoli = dati["pubblicati"]
     wl = dati.get("wl") or {"settimana": dati["settimana"], "anno": dati["anno"]}
-    cfg.SOLO_REEL = voci
-    parametri = inspect.signature(nr.pubblica_instagram).parameters
-    if "immagini" in parametri:                # EM e POCUS: le schede della mail; NIV non le ha
-        immagini = sorted(glob.glob(os.path.join(cfg.IMG_DIR,
-                                                 f"digest-s{str(wl['settimana']).zfill(2)}-*.png")))
-        nr.pubblica_instagram(articoli, immagini, wl, dry_run=cfg.DRY_RUN)
-    else:
-        nr.pubblica_instagram(articoli, wl, dry_run=cfg.DRY_RUN)
+    esito = 0
+    if "email" in voci:
+        rinvia = getattr(nr, "rinvia_email", None)
+        if rinvia is None:
+            log.error("Email: la voce 'email' non e' disponibile in questo repository")
+            esito = 1
+        else:
+            try:
+                if not rinvia(articoli, wl):
+                    esito = 1
+            except Exception as e:
+                log.error(f"Email: non rimandata ({e})")
+                esito = 1
+    voci = voci - {"email"}
+    if voci:
+        cfg.SOLO_REEL = voci
+        parametri = inspect.signature(nr.pubblica_instagram).parameters
+        if "immagini" in parametri:                # EM e POCUS: le schede della mail; NIV non le ha
+            immagini = sorted(glob.glob(os.path.join(cfg.IMG_DIR,
+                                                     f"digest-s{str(wl['settimana']).zfill(2)}-*.png")))
+            nr.pubblica_instagram(articoli, immagini, wl, dry_run=cfg.DRY_RUN)
+        else:
+            nr.pubblica_instagram(articoli, wl, dry_run=cfg.DRY_RUN)
     log.info("=== Ripubblicazione finita ===")
-    return 0
+    return esito
 
 
 if __name__ == "__main__":

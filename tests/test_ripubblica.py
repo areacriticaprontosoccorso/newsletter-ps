@@ -120,6 +120,71 @@ class Corsa(unittest.TestCase):
             self.assertGreater(os.path.getmtime(os.path.join(dest, "podcast", "f")), 1e9)
 
 
+class SoloEmail(unittest.TestCase):
+    """Opzione 'rimanda_email': sceglie la corsa con la mail FALLITA, mai quella a cui e' arrivata."""
+
+    def _artifact(self, base, rid, esito_mail):
+        radice = os.path.join(base, rid, "digest-73")
+        os.makedirs(os.path.join(radice, "archivio"))
+        with open(os.path.join(radice, "archivio", "digest-s47-2026.json"), "w") as f:
+            json.dump({"dry_run": False, "settimana": 47, "anno": 2026, "pubblicati": [{"pmid": "1"}]}, f)
+        if esito_mail is not None:
+            with open(os.path.join(radice, "newsletter.log"), "w") as f:
+                f.write("=== Email: OK ===\nrighe dei test\n"          # righe di test piu' vecchie
+                        + (f"=== Email: {esito_mail} ===\n"))
+
+    def _scarica(self, base, corse, esiti, run_id=None):
+        visti = []
+
+        def finto_gh(*args):
+            if args[:2] == ("run", "list"):
+                visti.append(args)
+                return json.dumps(corse)
+            self._artifact(base, args[2], esiti[args[2]])
+            return ""
+        with mock.patch.object(rp, "_gh", side_effect=finto_gh), mock.patch.object(rp, "date") as d, \
+                mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "99"}):
+            d.today.return_value.isocalendar.return_value = (2026, 47, 1)
+            return rp.scarica(run_id, repo="o/r", base=base, solo_email=True), visti[0] if visti else None
+
+    def test_email_fallita_legge_l_ultima_riga(self):
+        with tempfile.TemporaryDirectory() as d:
+            for esito, atteso in (("FALLITO", True), ("OK", False)):
+                self._artifact(d, esito, esito)
+                self.assertEqual(rp.email_fallita(os.path.join(d, esito, "digest-73")), atteso)
+            self._artifact(d, "x", None)
+            self.assertIsNone(rp.email_fallita(os.path.join(d, "x", "digest-73")))
+
+    def test_prende_la_corsa_rossa_con_la_mail_fallita(self):
+        corse = [{"databaseId": 3, "conclusion": "success"}, {"databaseId": 2, "conclusion": "failure"},
+                 {"databaseId": 1, "conclusion": "failure"}]
+        with tempfile.TemporaryDirectory() as base:
+            radice, richiesta = self._scarica(base, corse, {"3": "OK", "2": "FALLITO", "1": "FALLITO"})
+            self.assertEqual(radice, os.path.join(base, "2", "digest-73"))
+            self.assertNotIn("--status", richiesta)          # le corse rosse vanno incluse
+            self.assertFalse(os.path.exists(os.path.join(base, "3")))
+
+    def test_salta_le_corse_in_corso_e_annullate(self):
+        corse = [{"databaseId": 5, "conclusion": ""}, {"databaseId": 4, "conclusion": "cancelled"},
+                 {"databaseId": 2, "conclusion": "failure"}]
+        with tempfile.TemporaryDirectory() as base:
+            radice, _ = self._scarica(base, corse, {"2": "FALLITO"})
+            self.assertEqual(radice, os.path.join(base, "2", "digest-73"))
+
+    def test_se_la_mail_e_partita_non_rimanda(self):
+        with tempfile.TemporaryDirectory() as base:
+            with self.assertRaises(RuntimeError) as c:
+                self._scarica(base, [{"databaseId": 3, "conclusion": "success"}], {"3": "OK"})
+        self.assertIn("mail fallita", str(c.exception))
+
+    def test_con_run_id_rimanda_comunque_ma_avvisa(self):
+        with tempfile.TemporaryDirectory() as base:
+            with self.assertLogs(rp.log, "WARNING") as lg:
+                radice, _ = self._scarica(base, [], {"7": "OK"}, run_id="7")
+            self.assertEqual(radice, os.path.join(base, "7", "digest-73"))
+        self.assertTrue(any("GIA' PARTITA" in r for r in lg.output))
+
+
 class SoloReel(unittest.TestCase):
     """Con SOLO_REEL si pubblica solo cio' che e' indicato."""
 
