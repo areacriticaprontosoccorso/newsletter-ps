@@ -185,6 +185,196 @@ class SoloEmail(unittest.TestCase):
         self.assertTrue(any("GIA' PARTITA" in r for r in lg.output))
 
 
+class PodcastEmail(unittest.TestCase):
+    """Voce 'podcast_email': voce rifatta dal copione GIA' salvato (niente Claude), poi la mail."""
+
+    ART = [{"pmid": "11"}, {"pmid": "22"}]
+    WL = {"settimana": 49, "anno": 2026}
+
+    def _repo(self, d, esito, digest_pubblicati="default"):
+        """Cartella di lavoro con podcast/esito.json (e podcast/digest.json) come li lascia la corsa."""
+        os.makedirs(os.path.join(d, "podcast"))
+        if esito is not None:
+            with open(os.path.join(d, "podcast", "esito.json"), "w", encoding="utf-8") as f:
+                json.dump(esito, f)
+        if digest_pubblicati is not None:
+            with open(os.path.join(d, "podcast", "digest.json"), "w", encoding="utf-8") as f:
+                json.dump({"pubblicati": self.ART if digest_pubblicati == "default" else digest_pubblicati}, f)
+
+    def _cfg(self, d):
+        return mock.patch.multiple(rp.cfg, PODCAST_ESITO=os.path.join(d, "podcast", "esito.json"),
+                                   PODCAST_ARCHIVIO=os.path.join(d, "podcast", "digest.json"), create=True)
+
+    def test_podcast_da_rifare(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nome, esito, atteso in (("a", {"ok": False, "copione": ["x"]}, True),
+                                        ("b", {"ok": True, "copione": ["x"]}, False),
+                                        ("c", {"ok": False}, None), ("d", None, None)):
+                self._repo(os.path.join(d, nome), esito)
+                self.assertIs(rp.podcast_da_rifare(os.path.join(d, nome)), atteso, nome)
+
+    def test_file_copione_formato_per_podcast_py(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"ok": False, "copione": ["testo uno", "testo due"], "apertura": "Buongiorno"})
+            percorso = os.path.join(d, "copione.json")
+            with self._cfg(d):
+                self.assertEqual(rp.file_copione(self.ART, percorso), 2)
+            with open(percorso, encoding="utf-8") as f:
+                voci = json.load(f)
+        self.assertEqual(voci, [{"pmid": "apertura", "testo": "Buongiorno"},
+                                {"pmid": "11", "testo": "testo uno"}, {"pmid": "22", "testo": "testo due"}])
+
+    def test_file_copione_usa_l_ordine_del_podcast(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["uno", "due"]}, digest_pubblicati=[{"pmid": "22"}, {"pmid": "11"}])
+            with self._cfg(d):
+                rp.file_copione(self.ART, os.path.join(d, "c.json"))
+            with open(os.path.join(d, "c.json"), encoding="utf-8") as f:
+                self.assertEqual([v["pmid"] for v in json.load(f)], ["22", "11"])
+
+    def test_file_copione_senza_apertura_e_senza_digest(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["uno", "due"], "apertura": None}, digest_pubblicati=None)
+            with self._cfg(d):
+                rp.file_copione(self.ART, os.path.join(d, "c.json"))
+            with open(os.path.join(d, "c.json"), encoding="utf-8") as f:
+                self.assertEqual([v["pmid"] for v in json.load(f)], ["11", "22"])
+
+    def test_file_copione_non_utilizzabile(self):
+        for esito in ({"copione": []}, {"copione": ["solo uno"]}, None):
+            with self.subTest(esito=esito), tempfile.TemporaryDirectory() as d:
+                self._repo(d, esito)
+                with self._cfg(d), self.assertRaises(ValueError):
+                    rp.file_copione(self.ART, os.path.join(d, "c.json"))
+
+    def _finto_nr(self, podcast, mail_ok=True, con_copione=True):
+        chiamate = {"mail": 0, "copione": None}
+
+        def genera(articoli, wl, copione_file=None):
+            if copione_file:
+                with open(copione_file, encoding="utf-8") as f:
+                    chiamate["copione"] = json.load(f)
+            return podcast
+
+        def genera_vecchio(articoli, wl):          # repo senza il parametro: voce non disponibile
+            return podcast
+
+        def rinvia(articoli, wl):
+            chiamate["mail"] += 1
+            return mail_ok
+        import types
+        return types.SimpleNamespace(genera_podcast=genera if con_copione else genera_vecchio,
+                                     rinvia_email=rinvia), chiamate
+
+    def test_podcast_riuscito_rimanda_la_mail(self):
+        nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["uno", "due"], "apertura": "Ciao"})
+            with self._cfg(d), mock.patch.object(rp, "nr", nr):
+                self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 0)
+        self.assertEqual(chiamate["mail"], 1)
+        self.assertEqual(chiamate["copione"][1]["testo"], "uno")       # il copione salvato, non uno nuovo
+
+    def test_voce_scartata_di_nuovo_nessuna_mail(self):
+        nr, chiamate = self._finto_nr(None)
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["uno", "due"]})
+            with self._cfg(d), mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR") as lg:
+                self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
+        self.assertEqual(chiamate["mail"], 0)
+        self.assertTrue(any("NON e' stata rimandata" in r for r in lg.output))
+
+    def test_mail_fallita_esito_1(self):
+        nr, chiamate = self._finto_nr({"mp4": "x.mp4"}, mail_ok=False)
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["uno", "due"]})
+            with self._cfg(d), mock.patch.object(rp, "nr", nr):
+                self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
+
+    def test_copione_mancante_non_chiama_la_voce(self):
+        nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"ok": False})
+            with self._cfg(d), mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR"):
+                self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
+        self.assertEqual(chiamate["mail"], 0)
+
+    def test_repository_senza_la_voce(self):
+        nr, chiamate = self._finto_nr({"mp4": "x.mp4"}, con_copione=False)
+        with mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR") as lg:
+            self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
+        self.assertIn("non e' disponibile", " ".join(lg.output))
+        self.assertEqual(chiamate["mail"], 0)
+
+    def _artifact(self, base, rid, esito):
+        radice = os.path.join(base, rid, "digest-73")
+        os.makedirs(os.path.join(radice, "archivio"))
+        os.makedirs(os.path.join(radice, "podcast"))
+        with open(os.path.join(radice, "archivio", "digest-s47-2026.json"), "w") as f:
+            json.dump({"dry_run": False, "settimana": 47, "anno": 2026, "pubblicati": [{"pmid": "1"}]}, f)
+        if esito is not None:
+            with open(os.path.join(radice, "podcast", "esito.json"), "w") as f:
+                json.dump(esito, f)
+
+    def _scarica(self, base, corse, esiti, run_id=None):
+        def finto_gh(*args):
+            if args[:2] == ("run", "list"):
+                finto_gh.richiesta = args
+                return json.dumps(corse)
+            self._artifact(base, args[2], esiti[args[2]])
+            return ""
+        with mock.patch.object(rp, "_gh", side_effect=finto_gh), mock.patch.object(rp, "date") as d, \
+                mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "99"}):
+            d.today.return_value.isocalendar.return_value = (2026, 47, 1)
+            return rp.scarica(run_id, repo="o/r", base=base, solo_podcast=True), getattr(finto_gh, "richiesta", None)
+
+    def test_sceglie_la_corsa_con_il_podcast_da_rifare(self):
+        corse = [{"databaseId": 5, "conclusion": "success"}, {"databaseId": 4, "conclusion": "success"},
+                 {"databaseId": 3, "conclusion": "failure"}]
+        esiti = {"5": {"ok": True, "copione": ["x"]}, "4": None, "3": {"ok": False, "copione": ["x"]}}
+        with tempfile.TemporaryDirectory() as base:
+            radice, richiesta = self._scarica(base, corse, esiti)
+            self.assertEqual(radice, os.path.join(base, "3", "digest-73"))
+            self.assertNotIn("--status", richiesta)           # anche le corse rosse
+            self.assertFalse(os.path.exists(os.path.join(base, "5")))
+
+    def test_se_il_podcast_e_riuscito_non_rifa(self):
+        with tempfile.TemporaryDirectory() as base:
+            with self.assertRaises(RuntimeError) as c:
+                self._scarica(base, [{"databaseId": 5, "conclusion": "success"}],
+                              {"5": {"ok": True, "copione": ["x"]}})
+        self.assertIn("podcast da rifare", str(c.exception))
+
+    def test_con_run_id_procede_ma_avvisa(self):
+        with tempfile.TemporaryDirectory() as base:
+            with self.assertLogs(rp.log, "WARNING") as lg:
+                radice, _ = self._scarica(base, [], {"7": {"ok": True, "copione": ["x"]}}, run_id="7")
+            self.assertEqual(radice, os.path.join(base, "7", "digest-73"))
+        self.assertTrue(any("GIA' RIUSCITO" in r for r in lg.output))
+
+    def test_main_non_rimanda_due_volte_la_mail(self):
+        """podcast_email insieme a email: la mail parte una volta sola (dentro podcast_email)."""
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "archivio"))
+            with open(os.path.join(d, "archivio", "digest-s47-2026.json"), "w", encoding="utf-8") as f:
+                json.dump({"settimana": 47, "anno": 2026, "dry_run": False, "pubblicati": [{"pmid": "1"}]}, f)
+            vecchia = os.getcwd()
+            os.chdir(d)
+            try:
+                nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
+                with mock.patch.dict(os.environ, {"RIPUBBLICA_COSA": "podcast_email,email"}), \
+                        mock.patch.object(rp, "scarica", return_value=d), mock.patch.object(rp, "rimetti_file"), \
+                        mock.patch.object(rp, "file_copione", side_effect=lambda a, p: open(p, "w").write("[]") and 1), \
+                        mock.patch.object(rp, "nr", nr):
+                    self.assertEqual(rp.main(), 0)
+            finally:
+                os.chdir(vecchia)
+        self.assertEqual(chiamate["mail"], 1)
+
+    def test_voce_valida(self):
+        self.assertEqual(rp.voci_da_ripubblicare("podcast_email"), {"podcast_email"})
+
+
 class SoloReel(unittest.TestCase):
     """Con SOLO_REEL si pubblica solo cio' che e' indicato."""
 
