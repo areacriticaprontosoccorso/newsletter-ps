@@ -239,6 +239,19 @@ Senza `IG_USER_ID` non succede nulla; `IG_ABILITATO=0` lo spegne. Le diapositive
 come foto **non pubblicate** (Instagram scarica da lì l'indirizzo pubblico): nulla compare su Facebook.
 Un errore Instagram non blocca mai l'invio. Con `dry_run` non si chiama nessuna API: diapositive, Reel (`reel-schede.mp4`, `reel-podcast.mp4`) e didascalia finiscono nell'artefatto del run (cartella `instagram/`). Il codice sta in `instagram.py`.
 
+## Invio con l'API di Gmail (preparato, non attivo)
+
+`gmail_api.py` spedisce la newsletter con l'API di Gmail (OAuth) invece che con l'SMTP e la password app. **Nessuna newsletter lo usa ancora**: serve se Google continua a chiudere il login SMTP dai server di GitHub, oppure per spedire da un altro account (`areacriticaprontosoccorso@gmail.com`). Solo libreria standard, nessuna dipendenza nuova.
+
+Per attivarlo, una sola volta, sul computer:
+
+1. Nella Google Cloud Console abilita la **Gmail API**, porta la schermata di consenso OAuth in **Produzione** (in «Test» il token scade dopo 7 giorni) e scarica il JSON di un ID client «App desktop» (va bene lo stesso di YouTube).
+2. Esegui `python gmail_autorizza.py client_secret.json` e accedi con l'account che deve spedire: lo script controlla che sia quello giusto e stampa tre valori.
+3. Salvali come secret del repository: `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN`.
+4. Prova: `python gmail_api.py --prova tuo@indirizzo.it` (con i tre secret nell'ambiente).
+
+Limiti: circa 500 destinatari al giorno per un account @gmail.com; il mittente visto dagli iscritti diventa quell'account; se cambia la sua password Google revoca il token e va rifatto il passo 2 (il log dice «invalid_grant»). Copia identica nei tre repo.
+
 ## YouTube
 
 Ogni lunedì escono su YouTube il **podcast completo** e due **Shorts**: le schede degli articoli e l'estratto del podcast (gli stessi Reel di Instagram). Moduli: `youtube.py` (caricamento con la YouTube Data API v3, solo libreria standard) e `youtube_autorizza.py` (si usa una volta sola). Sono uguali nei tre repository; si spegne con `YT_ABILITATO = False` in `config.py`. Titoli e tag: `YT_TITOLI`, `YT_TAGS`, `YT_PRIVACY` (predefinita `public`). Se i secret mancano, YouTube viene saltato in silenzio. Un errore compare nel log come `[ERROR] YouTube: ...` e quindi nell'email di avviso, senza fermare il resto.
