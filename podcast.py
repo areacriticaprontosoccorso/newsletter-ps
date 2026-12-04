@@ -437,6 +437,108 @@ def silenzia_rumori(a, sr, soglia_piatto=0.2, min_s=0.06, margine_s=0.08):
     return out, sorted(trovati)
 
 
+def togli_scatti(a, sr, fr_s=0.01, sil_db=-50.0, soglia_piatto=0.25, max_sentito_s=0.25, margine_s=0.01):
+    """Pulizia sul suono FINITO (dopo i filtri): toglie i lampi e gli scatti che restano alle giunture
+    fra i blocchi della voce (i filtri e il limitatore li fanno emergere: nel podcast della s49 un
+    lampo di 100 ms e uno scatto di 20 ms erano i suoni piu' forti del file). Due casi, con frame da
+    `fr_s`: (A) un tratto di suono isolato, lungo al massimo `max_sentito_s`, fatto per almeno il 60%
+    di frame a spettro piatto (la voce ha piattezza < 0,15 circa); (B) un picco forte (> -25 dB)
+    di poche decine di ms attaccato a un silenzio e seguito da un calo di almeno 10 dB: lo scoppio
+    all'inizio o alla fine di un blocco. Gli attacchi normali delle parole (s, t, f dopo una pausa)
+    non sono forti come lo scatto e il calo dopo non c'e': restano. La durata non cambia; il tratto
+    diventa silenzio con dissolvenze di 3 ms. Restituisce (audio, [(inizio, durata)])."""
+    import numpy as np
+    wn = int(fr_s * sr)
+    n = len(a) // wn
+    if n < 10:
+        return a, []
+    X = a[:n * wn].reshape(n, wn).astype(np.float64)
+    S = np.abs(np.fft.rfft(X * np.hanning(wn), axis=1)) ** 2 + 1e-12
+    f = np.fft.rfftfreq(wn, 1 / sr)
+    b = (f > 100) & (f < 12000)
+    piatto = np.exp(np.log(S[:, b]).mean(1)) / S[:, b].mean(1)
+    rms = 20 * np.log10(np.sqrt((X ** 2).mean(1)) + 1e-9)
+    sil = rms < sil_db
+    cand = (~sil) & (piatto > soglia_piatto) & (rms > -35)
+    forte = cand & (rms > -25)
+    out, trovati = a.copy(), []
+
+    def azzera(i0, i1):
+        s0, s1 = max(0, i0 * wn - int(margine_s * sr)), min(len(a), i1 * wn + int(margine_s * sr))
+        sf_ = min(int(0.003 * sr), (s1 - s0) // 4)
+        out[s0 + sf_:s1 - sf_] = 0
+        out[s0:s0 + sf_] *= np.linspace(1, 0, sf_, dtype=out.dtype)
+        out[s1 - sf_:s1] *= np.linspace(0, 1, sf_, dtype=out.dtype)
+        trovati.append((round(s0 / sr, 3), round((s1 - s0) / sr, 3)))
+
+    i = 0
+    while i < n:
+        if sil[i]:
+            i += 1
+            continue
+        j = i                       # tratto di suono: unito al successivo se separato da <= 2 frame di silenzio
+        while True:
+            k = j
+            while k < n and not sil[k]:
+                k += 1
+            g = k
+            while g < n and sil[g]:
+                g += 1
+            if g < n and g - k <= 2:
+                j = g
+                continue
+            j = k
+            break
+        if (j - i) * fr_s <= max_sentito_s and cand[i:j].mean() >= 0.6:
+            azzera(i, j)
+        else:
+            m = 0
+            while i + m < j and m < 6 and forte[i + m]:
+                m += 1
+            if m and i + m < j and (i == 0 or sil[i - 1]) and rms[i:i + m].max() - rms[i + m] >= 10:
+                azzera(i, i + m)
+            m = 0
+            while j - 1 - m >= i and m < 6 and forte[j - 1 - m]:
+                m += 1
+            if m and j - 1 - m >= i and (j >= n or sil[j]) and rms[j - m:j].max() - rms[j - 1 - m] >= 10:
+                azzera(j - m, j)
+        i = j
+    return out, sorted(trovati)
+
+
+def accorcia_pause(a, sr, max_s=0.8, target_s=0.6, sil_db=-55.0, fr_s=0.01):
+    """Le pause piu' lunghe di `max_s` (Gemini a volte tace 1-2 s a meta' di un blocco: nel podcast
+    della s49 1,7 s) si accorciano a `target_s` togliendo il centro del silenzio. Restituisce
+    (audio, [(inizio, secondi tolti)]), con gli inizi nel tempo dell'audio ORIGINALE: servono a
+    spostare di conseguenza le diapositive e i sottotitoli."""
+    import numpy as np
+    wn = int(fr_s * sr)
+    n = len(a) // wn
+    if n < 10:
+        return a, []
+    rms = 20 * np.log10(np.sqrt((a[:n * wn].reshape(n, wn).astype(np.float64) ** 2).mean(1)) + 1e-9)
+    sil = rms < sil_db
+    pezzi, tolti, cur, i = [], [], 0, 0
+    while i < n:
+        if not sil[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and sil[j]:
+            j += 1
+        if i > 0 and j < n and (j - i) * fr_s > max_s:      # solo le pause in mezzo, non inizio e fine
+            tieni = int(target_s / fr_s / 2) * wn
+            s0, s1 = i * wn + tieni, j * wn - tieni
+            pezzi.append(a[cur:s0])
+            cur = s1
+            tolti.append((round(s0 / sr, 3), round((s1 - s0) / sr, 3)))
+        i = j
+    if not tolti:
+        return a, []
+    pezzi.append(a[cur:])
+    return np.concatenate(pezzi), tolti
+
+
 def regia_letta(sentito, atteso, note=None):
     """True se nel parlato ci sono pezzi delle note di regia (PODCAST_GEMINI_STILE) che il copione non
     ha: Gemini a volte legge ad alta voce anche le istruzioni. Conta le sequenze di 3 parole delle
@@ -1472,6 +1574,42 @@ def genera(archivio=None, copione_file=None):
         pulizia = ("highpass=f=70,afftdn=nr=12:nf=-50:tn=1,"
                    if getattr(cfg, "PODCAST_PULIZIA", True) else "")
         voce_norm = f"{pulizia}atempo={atempo:.4f},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100"
+        # La voce si filtra a parte e si pulisce sul suono finito: i lampi e gli scatti alle giunture
+        # dei blocchi emergono dopo i filtri (limitatore), non si vedono sul grezzo. Se la pulizia
+        # fallisce si va avanti con la voce filtrata com'e'.
+        voce_filtrata = os.path.join(cfg.PODCAST_DIR, "podcast_voce_filtrata.wav")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af", voce_norm,
+                        "-c:a", "pcm_f32le", voce_filtrata], check=True)
+        accorciate = []
+        try:
+            vf, sr_f = sf.read(voce_filtrata, dtype="float32")
+            if vf.ndim > 1:
+                vf = vf.mean(1)
+            vf, scatti = togli_scatti(vf, sr_f)
+            if scatti:
+                log.info(f"Audio: {len(scatti)} scatti/lampi tolti dopo i filtri "
+                         f"({', '.join(f'{t:.1f}s' for t, _ in scatti)})")
+            vf, accorciate = accorcia_pause(vf, sr_f, getattr(cfg, "PODCAST_PAUSA_MAX", 0.8),
+                                            getattr(cfg, "PODCAST_PAUSA_TARGET", 0.6))
+            if accorciate:
+                log.info(f"Audio: {len(accorciate)} pause lunghe accorciate "
+                         f"({', '.join(f'{t:.1f}s -{d:.1f}s' for t, d in accorciate)})")
+            sf.write(voce_filtrata, vf, sr_f, subtype="FLOAT")
+            durata_filtrata = len(vf) / sr_f
+        except Exception as e:
+            log.warning(f"Pulizia dopo i filtri non riuscita ({e}): resta la voce filtrata")
+            accorciate = []
+            durata_filtrata = durata_voce / atempo
+        # Un fruscio di fondo costante (-52 dB di default) al posto del silenzio digitale delle
+        # pause: senza, ogni pausa suona come un'interruzione dell'audio.
+        tono_db = getattr(cfg, "PODCAST_TONO_DB", -52)
+        if tono_db:
+            ampiezza = min(1.0, 10 ** ((tono_db + 14.3) / 20))   # anoisesrc pink: rms = ampiezza - 14,3 dB
+            voce_fin = (f"aresample=44100[v];anoisesrc=color=pink:amplitude={ampiezza:.5f}:"
+                        f"sample_rate=44100:duration={durata_filtrata + 1:.2f}[n];"
+                        "[v][n]amix=inputs=2:duration=first:normalize=0")
+        else:
+            voce_fin = "aresample=44100"
         if cfg.PODCAST_SIGLA:
             f_ini = os.path.join(cfg.PODCAST_DIR, "sigla_ini.wav")
             f_fin = os.path.join(cfg.PODCAST_DIR, "sigla_fin.wav")
@@ -1480,26 +1618,28 @@ def genera(archivio=None, copione_file=None):
             obiettivo = -16 + cfg.PODCAST_SIGLA_DB
             g_ini = obiettivo - misura_lufs(f_ini)
             g_fin = obiettivo - misura_lufs(f_fin)
-            filtro = (f"[0:a]aresample=44100,volume={g_ini:.2f}dB[a0];[1:a]{voce_norm}[a1];"
+            filtro = (f"[0:a]aresample=44100,volume={g_ini:.2f}dB[a0];[1:a]{voce_fin}[a1];"
                       f"[2:a]aresample=44100,volume={g_fin:.2f}dB,apad=pad_dur=0.3[a2];"
                       f"[a0][a1][a2]concat=n=3:v=0:a=1[out]")
-            ingressi = ["-i", f_ini, "-i", wav, "-i", f_fin]
+            ingressi = ["-i", f_ini, "-i", voce_filtrata, "-i", f_fin]
         else:
-            filtro = f"[0:a]{voce_norm},apad=pad_dur=0.3[out]"
-            ingressi = ["-i", wav]
+            filtro = f"[0:a]{voce_fin},apad=pad_dur=0.3[out]"
+            ingressi = ["-i", voce_filtrata]
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *ingressi,
                         "-filter_complex", filtro, "-map", "[out]",
                         "-ar", "44100", "-ac", "1", "-b:a", "128k", "-metadata", titolo, mp3],
                        check=True)
         if aggiungi_tappeto(mp3, getattr(cfg, "PODCAST_MUSICA", None), getattr(cfg, "PODCAST_MUSICA_DB", -24)):
             log.info(f"Audio: tappeto musicale {cfg.PODCAST_MUSICA} sotto la voce")
-        durata = off_ini + durata_voce / atempo + coda
+        durata = off_ini + durata_filtrata + coda
         if durata > cfg.PODCAST_DURATA_MAX + 1:
             esito["avvisi"].append(f"durata {durata:.0f}s oltre il limite anche accelerando")
         log.info(f"Audio: {durata:.1f}s (voce {durata_voce:.1f}s, velocità x{atempo:.2f}) -> {mp3}")
 
         def mappa(t):          # tempo nella traccia grezza -> tempo nell'MP3
-            return off_ini + max(0.0, t - off_ini) / atempo
+            tau = max(0.0, t - off_ini) / atempo
+            tau -= sum(min(max(tau - s0, 0.0), d) for s0, d in accorciate)   # pause accorciate
+            return off_ini + tau
 
         sezioni = [(mappa(a), mappa(b)) for a, b in confini]
         # le diapositive coprono anche le pause: ognuna dura fino all'inizio della successiva
@@ -1534,7 +1674,7 @@ def genera(archivio=None, copione_file=None):
             esito["saluti"] = [round(t_saluti, 2), round(durata, 2)]
         log.info(f"Video: {mp4} ({os.path.getsize(mp4) / 1e6:.1f} MB)")
 
-        for f in ("podcast_voce.wav", "sigla_ini.wav", "sigla_fin.wav"):
+        for f in ("podcast_voce.wav", "podcast_voce_filtrata.wav", "sigla_ini.wav", "sigla_fin.wav"):
             try:
                 os.remove(os.path.join(cfg.PODCAST_DIR, f))
             except OSError:
