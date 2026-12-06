@@ -287,10 +287,15 @@ PODCAST_PAROLE_MAX = 210
 PODCAST_APERTURA_MAX_PAROLE = 16
 # Sottotitoli nel video (testo del copione con i tempi delle parole di Whisper) e sigla.
 PODCAST_SOTTOTITOLI = True
-# Tappeto musicale sotto la voce del podcast (solo se il file esiste), PODCAST_MUSICA_DB LU sotto la voce.
+# Musica del podcast: il brano in musica/podcast.mp3 (149 s; entra a 20,2 s, finisce a 131,4 s con una
+# coda che sfuma) fa da sigla di apertura, da sigla di chiusura e da tappeto sotto la voce.
+# Se il file non c'e', sigla sintetizzata e niente tappeto.
 PODCAST_MUSICA = "musica/podcast.mp3"
-PODCAST_MUSICA_DB = -24
-PODCAST_MUSICA_CREDITO = "Musica: «The Distant Sun» di Scott Buckley (CC BY 4.0, www.scottbuckley.com.au)"
+PODCAST_MUSICA_DB = -22        # tappeto: LU sotto la voce (che e' a -16 LUFS)
+PODCAST_MUSICA_TAPPETO = (24.1, 131.3)      # pezzo del brano che gira in ciclo sotto la voce
+# Sigle: (secondo di partenza, durata, dissolvenza in entrata, dissolvenza in uscita), in secondi.
+PODCAST_SIGLA_MUSICA = {"ini": (20.2, 3.9, 0.02, 0.9), "fin": (129.3, 4.6, 0.3, 1.2)}
+PODCAST_MUSICA_CREDITO = ""    # riga in fondo alla mail e alle didascalie (autore e licenza del brano)
 PODCAST_SIGLA = True
 PODCAST_SIGLA_DB = -6      # loudness della sigla rispetto alla voce (LUFS): resta sotto, senza sparire
 
