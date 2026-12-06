@@ -1028,8 +1028,24 @@ class VoceGemini:
 def sigla(sr, finale=False):
     """Sigla breve sintetizzata qui (nessun brano esterno, nessun diritto): arpeggio di
     La maggiore con timbro di campana su un accordo morbido. Apertura ~3 s, chiusura ~2 s.
-    Il volume si regola dopo, rispetto alla voce."""
+    Il volume si regola dopo, rispetto alla voce.
+
+    Se cfg.PODCAST_SIGLA_MUSICA e' impostato e il file cfg.PODCAST_MUSICA esiste, la sigla e' un
+    pezzo di quel brano: {"ini": (secondo, durata, entrata, uscita), "fin": (...)}, con dissolvenze
+    in secondi. Se qualcosa non va, resta la sigla sintetizzata."""
     import numpy as np
+    m = getattr(cfg, "PODCAST_SIGLA_MUSICA", None)
+    file = getattr(cfg, "PODCAST_MUSICA", None)
+    if m and file and os.path.exists(file):
+        try:
+            t0, dur, f_in, f_out = m["fin" if finale else "ini"]
+            a = carica_musica(file, t0, dur, sr)
+            if a is not None and len(a) > int((f_in + f_out) * sr):
+                a[:int(f_in * sr)] *= np.linspace(0, 1, int(f_in * sr), dtype=np.float32)
+                a[-int(f_out * sr):] *= np.linspace(1, 0, int(f_out * sr), dtype=np.float32)
+                return (a / max(float(np.max(np.abs(a))), 1e-6)).astype(np.float32)
+        except Exception as e:
+            log.warning(f"Sigla dal brano non riuscita ({e}): uso quella sintetizzata")
     durata = 2.0 if finale else 3.2
     n = int(durata * sr)
     t = np.arange(n) / sr
@@ -1419,26 +1435,67 @@ def misura_lufs(wav):
     return float(m[-1]) if m else -20.0
 
 
-def aggiungi_tappeto(mp3, musica, db=-24.0):
-    """Mette `musica` (in ciclo) sotto tutto l'MP3, `db` LU sotto la voce (che e' a -16 LUFS), con
+def carica_musica(percorso, t0, durata, sr):
+    """Un pezzo del brano (da `t0`, lungo `durata` secondi) come array mono float32 a `sr` Hz."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{durata:.3f}", "-i", percorso,
+                        "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+                       check=True, capture_output=True)
+    a = np.frombuffer(r.stdout, dtype=np.float32).copy()
+    return a if len(a) else None
+
+
+def pezzo_in_ciclo(percorso, t0, t1, sr=44100, sovrapposizione_s=2.0):
+    """Il brano da `t0` a `t1` pronto per girare in ciclo senza stacco: gli ultimi `sovrapposizione_s`
+    secondi sfumano (potenza costante) nei primi, cosi' la fine si attacca all'inizio."""
+    import numpy as np
+    a = carica_musica(percorso, t0, t1 - t0, sr)
+    c = int(sovrapposizione_s * sr)
+    if a is None or len(a) < 4 * c:
+        return a
+    testa, corpo = a[:c], a[c:]
+    x = np.linspace(0, np.pi / 2, c, dtype=np.float32)
+    giunto = corpo[-c:] * np.cos(x) + testa * np.sin(x)
+    return np.concatenate([corpo[:-c], giunto]).astype(np.float32)
+
+
+def aggiungi_tappeto(mp3, musica, db=-24.0, tappeto=None, da=0.0, a=None):
+    """Mette `musica` (in ciclo) sotto l'MP3, `db` LU sotto la voce (che e' a -16 LUFS), con
     dissolvenza in entrata e in uscita. La durata non cambia. True se fatto; mai eccezioni:
-    se qualcosa va storto l'MP3 resta com'e'."""
+    se qualcosa va storto l'MP3 resta com'e'.
+    `tappeto` = (da_secondo, a_secondo): si usa solo quel pezzo del brano, reso ciclabile;
+    `da`/`a` = in che tratto dell'MP3 suona (la sigla resta fuori)."""
     try:
         if not musica or not os.path.exists(musica):
             return False
         durata = float(subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp3],
             check=True, capture_output=True, text=True).stdout.strip())
-        guadagno = (-16.0 + db) - misura_lufs(musica)
+        fine = min(durata, a) if a else durata
+        lung = max(1.0, fine - da)
+        sorgente, tmp_ciclo = musica, None
+        if tappeto:
+            import soundfile as sf
+            ciclo = pezzo_in_ciclo(musica, tappeto[0], tappeto[1])
+            if ciclo is None:
+                return False
+            tmp_ciclo = mp3 + ".ciclo.wav"
+            sf.write(tmp_ciclo, ciclo, 44100, subtype="FLOAT")
+            sorgente = tmp_ciclo
+        guadagno = (-16.0 + db) - misura_lufs(sorgente)
         tmp = mp3 + ".tappeto.mp3"
-        filtro = (f"[1:a]aresample=44100,volume={guadagno:.2f}dB,atrim=0:{durata:.3f},"
-                  f"afade=t=in:st=0:d=1.5,afade=t=out:st={max(0.0, durata - 2.5):.2f}:d=2.5[m];"
+        ritardo = int(da * 1000)
+        filtro = (f"[1:a]aresample=44100,volume={guadagno:.2f}dB,atrim=0:{lung:.3f},"
+                  f"afade=t=in:st=0:d=1.5,afade=t=out:st={max(0.0, lung - 2.5):.2f}:d=2.5,"
+                  f"adelay={ritardo}|{ritardo}[m];"
                   "[0:a][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[out]")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, "-stream_loop", "-1", "-i", musica,
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, "-stream_loop", "-1", "-i", sorgente,
                         "-filter_complex", filtro, "-map", "[out]", "-map_metadata", "0",
                         "-ar", "44100", "-ac", "1", "-b:a", "128k", "-t", f"{durata:.3f}", tmp],
                        check=True, capture_output=True)
         os.replace(tmp, mp3)
+        if tmp_ciclo:
+            os.remove(tmp_ciclo)
         return True
     except Exception as e:
         log.warning(f"Tappeto musicale non aggiunto ({e}): il podcast resta senza")
@@ -1629,7 +1686,11 @@ def genera(archivio=None, copione_file=None):
                         "-filter_complex", filtro, "-map", "[out]",
                         "-ar", "44100", "-ac", "1", "-b:a", "128k", "-metadata", titolo, mp3],
                        check=True)
-        if aggiungi_tappeto(mp3, getattr(cfg, "PODCAST_MUSICA", None), getattr(cfg, "PODCAST_MUSICA_DB", -24)):
+        tappeto = getattr(cfg, "PODCAST_MUSICA_TAPPETO", None)
+        # con un pezzo di brano scelto per il tappeto, suona solo sotto la voce (le sigle restano fuori)
+        if aggiungi_tappeto(mp3, getattr(cfg, "PODCAST_MUSICA", None), getattr(cfg, "PODCAST_MUSICA_DB", -24),
+                            tappeto=tappeto, da=off_ini if tappeto else 0.0,
+                            a=off_ini + durata_filtrata if tappeto else None):
             log.info(f"Audio: tappeto musicale {cfg.PODCAST_MUSICA} sotto la voce")
         durata = off_ini + durata_filtrata + coda
         if durata > cfg.PODCAST_DURATA_MAX + 1:
