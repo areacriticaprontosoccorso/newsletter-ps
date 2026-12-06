@@ -438,15 +438,14 @@ def silenzia_rumori(a, sr, soglia_piatto=0.2, min_s=0.06, margine_s=0.08):
 
 
 def togli_scatti(a, sr, fr_s=0.01, sil_db=-50.0, soglia_piatto=0.25, max_sentito_s=0.25, margine_s=0.01):
-    """Pulizia sul suono FINITO (dopo i filtri): toglie i lampi e gli scatti che restano alle giunture
-    fra i blocchi della voce (i filtri e il limitatore li fanno emergere: nel podcast della s49 un
-    lampo di 100 ms e uno scatto di 20 ms erano i suoni piu' forti del file). Due casi, con frame da
-    `fr_s`: (A) un tratto di suono isolato, lungo al massimo `max_sentito_s`, fatto per almeno il 60%
-    di frame a spettro piatto (la voce ha piattezza < 0,15 circa); (B) un picco forte (> -25 dB)
-    di poche decine di ms attaccato a un silenzio e seguito da un calo di almeno 10 dB: lo scoppio
-    all'inizio o alla fine di un blocco. Gli attacchi normali delle parole (s, t, f dopo una pausa)
-    non sono forti come lo scatto e il calo dopo non c'e': restano. La durata non cambia; il tratto
-    diventa silenzio con dissolvenze di 3 ms. Restituisce (audio, [(inizio, durata)])."""
+    """Pulizia sul suono FINITO (dopo i filtri): toglie i lampi di rumore a banda larga che restano
+    isolati fra due silenzi alle giunture dei blocchi della voce (nel podcast della s49 un lampo di
+    100 ms, 0,7 s prima della parola «Secondo»). Si toglie solo un tratto di suono lungo al massimo
+    `max_sentito_s`, separato dal resto da silenzio (< `sil_db`) e fatto per almeno il 60% di frame
+    (da `fr_s`) a spettro piatto: la voce ha piattezza < 0,15 circa. Mai si tocca una consonante
+    attaccata alla sua vocale: gli scoppi iniziali (b, p, t, qu) e le s sono voce, anche se forti, e
+    stanno nello stesso tratto della vocale. La durata non cambia; il tratto diventa silenzio con
+    dissolvenze di 3 ms. Restituisce (audio, [(inizio, durata)])."""
     import numpy as np
     wn = int(fr_s * sr)
     n = len(a) // wn
@@ -460,7 +459,6 @@ def togli_scatti(a, sr, fr_s=0.01, sil_db=-50.0, soglia_piatto=0.25, max_sentito
     rms = 20 * np.log10(np.sqrt((X ** 2).mean(1)) + 1e-9)
     sil = rms < sil_db
     cand = (~sil) & (piatto > soglia_piatto) & (rms > -35)
-    forte = cand & (rms > -25)
     out, trovati = a.copy(), []
 
     def azzera(i0, i1):
@@ -491,17 +489,6 @@ def togli_scatti(a, sr, fr_s=0.01, sil_db=-50.0, soglia_piatto=0.25, max_sentito
             break
         if (j - i) * fr_s <= max_sentito_s and cand[i:j].mean() >= 0.6:
             azzera(i, j)
-        else:
-            m = 0
-            while i + m < j and m < 6 and forte[i + m]:
-                m += 1
-            if m and i + m < j and (i == 0 or sil[i - 1]) and rms[i:i + m].max() - rms[i + m] >= 10:
-                azzera(i, i + m)
-            m = 0
-            while j - 1 - m >= i and m < 6 and forte[j - 1 - m]:
-                m += 1
-            if m and j - 1 - m >= i and (j >= n or sil[j]) and rms[j - m:j].max() - rms[j - 1 - m] >= 10:
-                azzera(j - m, j)
         i = j
     return out, sorted(trovati)
 
@@ -833,10 +820,10 @@ class VoceGemini:
             return a, parole, 0.0
         for k in range(1, min(len(toks) - 2, max_parole)):
             if sum(x == y for x, y in zip(toks[k:k + 3], attese)) >= 2 and toks[k] == attese[0]:
-                taglio = max(0.0, parole[k][1] - 0.08)
+                taglio = max(0.0, parole[k][1] - 0.2)    # Whisper segna le prime parole in ritardo di 0,1-0,2 s
                 i = int(taglio * self.sr)
                 b = a[i:].copy()
-                n = min(len(b), int(0.03 * self.sr))
+                n = min(len(b), int(0.02 * self.sr))
                 b[:n] *= self.np.linspace(0, 1, n, dtype=self.np.float32)
                 return b, [(w, s0 - taglio, s1 - taglio) for w, s0, s1 in parole[k:]], taglio
         return a, parole, 0.0
@@ -1613,7 +1600,13 @@ def genera(archivio=None, copione_file=None):
         # alzerebbe proprio la sigla, che è la parte più bassa.
         off_ini = len(sigla_ini) / sr
         voce_raw = np.concatenate(traccia[1:])
-        voce_raw, rumori = silenzia_rumori(voce_raw, sr)
+        # silenzia_rumori sul grezzo e' spento di default: nel podcast della s49 tolse 5 «lampi» che erano
+        # parlato (le s e le consonanti iniziali di «Nei testi completi», «Se sei un medico»...) piu' 80 ms
+        # di margine per lato: le parole perdevano l'iniziale. I lampi veri li toglie togli_scatti,
+        # sul suono finito, solo se isolati fra silenzi.
+        rumori = []
+        if getattr(cfg, "PODCAST_SILENZIA_RUMORI", False):
+            voce_raw, rumori = silenzia_rumori(voce_raw, sr)
         if rumori:
             log.info(f"Audio: {len(rumori)} lampi di rumore tolti dalla voce "
                      f"({', '.join(f'{t:.1f}s' for t, _ in rumori)})")

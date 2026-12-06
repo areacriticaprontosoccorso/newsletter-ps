@@ -43,16 +43,26 @@ class TogliScatti(unittest.TestCase):
         np.testing.assert_array_equal(out[:i0 - 2000], a[:i0 - 2000])      # la voce prima e' intatta
         np.testing.assert_array_equal(out[-len(voce(1.5)):], a[-len(voce(1.5)):])
 
-    def test_scatto_all_attacco_di_un_blocco_tolto(self):
+    def test_scoppio_iniziale_di_una_parola_resta(self):
+        """Il «b» di «Benvenuti» o il «qu» di «Quarto»: uno scoppio forte (picco alto, spettro piatto)
+        attaccato alla sua vocale, dopo un silenzio. E' voce: non si toglie (sulla s49 la prima
+        versione della pulizia li toglieva e le parole perdevano l'iniziale)."""
         import numpy as np
         rng = np.random.default_rng(2)
-        scatto = (0.7 * rng.standard_normal(int(0.02 * SR))).astype(np.float32)
-        coda = np.concatenate([silenzio(0.03), voce(1.5, 0.02)])         # la voce dopo e' molto piu' bassa
-        a = np.concatenate([voce(1.5), silenzio(0.8), scatto, coda])
+        scoppio = (0.7 * rng.standard_normal(int(0.02 * SR))).astype(np.float32)
+        aspirazione = (0.01 * rng.standard_normal(int(0.03 * SR))).astype(np.float32)
+        a = np.concatenate([voce(1.5), silenzio(0.8), scoppio, aspirazione, voce(1.5)])
         out, trovati = podcast.togli_scatti(a, SR)
-        self.assertTrue(trovati)
-        i0 = len(voce(1.5)) + len(silenzio(0.8))
-        self.assertLess(np.abs(out[i0 + 100:i0 + len(scatto) - 100]).max(), 1e-6)
+        self.assertEqual(trovati, [])
+        self.assertTrue((out == a).all())
+
+    def test_sibilante_iniziale_attaccata_alla_vocale_resta(self):
+        import numpy as np
+        rng = np.random.default_rng(4)
+        s_ = (0.2 * rng.standard_normal(int(0.1 * SR))).astype(np.float32)     # una «s» lunga e piatta
+        a = np.concatenate([voce(1.0), silenzio(0.6), s_, voce(1.5)])
+        out, trovati = podcast.togli_scatti(a, SR)
+        self.assertEqual(trovati, [])
 
     def test_attacco_normale_di_una_parola_resta(self):
         """Una «s» o una «t» dopo la pausa (rumorosa ma piu' bassa della voce, seguita dalla voce) non si tocca."""
