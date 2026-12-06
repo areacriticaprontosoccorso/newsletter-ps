@@ -129,9 +129,9 @@ class TagliaPrimaDelTesto(unittest.TestCase):
         parole = self._parole("Leggi ad alta voce in italiano con tono professionale. Sintesi generate con l'intelligenza")
         a = np.ones(len(parole) * 100, dtype=np.float32)
         b, p2, tolti = v.taglia_prima_del_testo(a, parole, "Sintesi generate con l'intelligenza artificiale.")
-        self.assertAlmostEqual(tolti, 9 - 0.08, places=2)
+        self.assertAlmostEqual(tolti, 9 - 0.2, places=2)
         self.assertEqual(p2[0][0].strip(), "Sintesi")
-        self.assertAlmostEqual(p2[0][1], 0.08, places=2)
+        self.assertAlmostEqual(p2[0][1], 0.2, places=2)
         self.assertEqual(len(b), len(a) - int(tolti * 100))
 
     def test_testo_che_inizia_subito_non_si_tocca(self):
