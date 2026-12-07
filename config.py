@@ -208,6 +208,10 @@ Si parte con: {primo_titolo}
 PODCAST_ABILITATO  = os.environ.get("PODCAST", "1").strip().lower() not in ("0", "false", "no")
 PODCAST_DIR        = "podcast"
 PODCAST_PRIMO_POST = os.path.join(PODCAST_DIR, "primo_post.json")
+# True (scelta del 07/12/2026): il video del podcast esce su Facebook subito, nella stessa corsa dei
+# Reel di Instagram e Facebook, e non allo slot feriale delle FB_ORA. False = come prima (programmato).
+# Vale solo per il video: l'eventuale ripiego sull'immagine (FB_SCHEDE = True) resta sullo slot.
+FB_PODCAST_SUBITO  = True
 PODCAST_ESITO      = os.path.join(PODCAST_DIR, "esito.json")
 # Il podcast si genera dentro la newsletter, prima della mail, e l'MP3 parte allegato.
 # Oltre PODCAST_TIMEOUT_MAIL secondi il processo viene chiuso e la mail esce senza.

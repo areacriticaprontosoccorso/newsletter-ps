@@ -1957,6 +1957,9 @@ def pubblica():
         log.warning("Orario del post del lunedì troppo vicino o passato: pubblico subito")
         quando = None
 
+    # Il video esce subito, insieme ai Reel (FB_PODCAST_SUBITO); l'immagine di ripiego resta sullo slot.
+    quando_video = None if getattr(cfg, "FB_PODCAST_SUBITO", False) else quando
+
     schede = getattr(cfg, "FB_SCHEDE", True)   # False: niente ripiego sull'immagine
     if cfg.DRY_RUN or not cfg.FB_ABILITATO or not (cfg.FB_PAGE_ID and cfg.FB_PAGE_TOKEN):
         if not video and not schede:
@@ -1968,7 +1971,7 @@ def pubblica():
         with open("post_facebook_podcast.txt", "w", encoding="utf-8") as f:
             f.write(f"{'=' * 70}\nPOST DEL LUNEDÌ — "
                     f"{'VIDEO ' + video if video else 'IMMAGINE ' + str(p.get('immagine'))}\n"
-                    f"programmato per {quando.strftime('%A %d/%m alle %H:%M') if quando else 'subito'}\n"
+                    f"programmato per {quando.strftime('%A %d/%m alle %H:%M') if (quando if not video else quando_video) else 'subito'}\n"
                     f"{'=' * 70}\n\n{messaggio_video if video else p['message']}\n")
         log.info("Podcast: anteprima del post del lunedì in post_facebook_podcast.txt "
                  f"({'video' if video else 'immagine'}; nessuna pubblicazione)")
@@ -1977,13 +1980,13 @@ def pubblica():
     post_id, link = None, None
     if video:
         try:
-            r = carica_video(video, messaggio_video, titolo, quando)
+            r = carica_video(video, messaggio_video, titolo, quando_video)
             post_id = r.get("id")
             if post_id:
-                post_id = verifica_o_ricarica(post_id, video, messaggio_video, titolo, quando)
+                post_id = verifica_o_ricarica(post_id, video, messaggio_video, titolo, quando_video)
             if post_id:
                 link = f"https://www.facebook.com/{cfg.FB_PAGE_ID}/videos/{post_id}"
-                log.info(f"Podcast: video {'programmato' if quando else 'pubblicato'} -> {post_id}")
+                log.info(f"Podcast: video {'programmato' if quando_video else 'pubblicato'} -> {post_id}")
         except urllib.error.HTTPError as e:
             log.error(f"Podcast: caricamento video HTTP {e.code}: "
                       f"{e.read().decode('utf-8', 'replace')[:400]}")
