@@ -1,0 +1,13 @@
+# Cloudflare Worker dell'iscrizione a EM. Guida passo passo: worker/README.md
+name = "newsletter-em"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# L'indirizzo della pagina (GitHub Pages), senza barra finale: da qui soltanto arrivano le iscrizioni.
+ALLOWED_ORIGIN = "https://areacriticaprontosoccorso.github.io"
+
+[[kv_namespaces]]
+binding = "SUBSCRIBERS"
+id = "INSERISCI_QUI_L_ID_DEL_NAMESPACE_KV"
+# Il secret EXPORT_TOKEN NON va scritto qui: si imposta con `npx wrangler secret put EXPORT_TOKEN`.

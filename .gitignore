@@ -1,0 +1,7 @@
+
+# Iscritti: mai su GitHub (vivono nel KV di Cloudflare)
+kv-bulk.json
+iscritti*.txt
+subscribers.json
+__pycache__/
+*.pyc
