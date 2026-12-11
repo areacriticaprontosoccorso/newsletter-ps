@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EM Weekly Digest — Medicina d'Emergenza-Urgenza</title>
+  <meta name="description" content="Newsletter settimanale di Medicina d\'Emergenza-Urgenza a cura di Francesco Panero — Area Critica e Pronto Soccorso, Ospedale San Giovanni Bosco, Torino." />
+  <!-- Anteprima link su WhatsApp / Telegram / social -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="EM Weekly Digest — Iscriviti alla newsletter" />
+  <meta property="og:description" content="Ogni settimana i migliori articoli di medicina d'emergenza-urgenza, selezionati e sintetizzati in italiano, più il podcast di due minuti." />
+  <meta property="og:url" content="https://areacriticaprontosoccorso.github.io/newsletter-ps/" />
+  <meta property="og:image" content="https://areacriticaprontosoccorso.github.io/newsletter-ps/logo-medicina-urgenza.png" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/png" href="logo-medicina-urgenza.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,700;1,9..144,500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --red: #e02020; --dark: #111; --mid: #1c1c1c; --border: rgba(255,255,255,0.1); }
+    html, body { height: 100%; }
+    body { font-family: 'Instrument Sans', sans-serif; background: var(--dark); color: #fff; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem 1.5rem; position: relative; overflow-x: hidden; }
+    body::before { content: ''; position: fixed; inset: 0; background-image: radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px); background-size: 28px 28px; pointer-events: none; z-index: 0; }
+    .blob { position: fixed; border-radius: 50%; filter: blur(90px); opacity: 0.12; pointer-events: none; animation: drift 12s ease-in-out infinite alternate; }
+    .blob-1 { width: 400px; height: 400px; background: #e02020; top: -120px; left: -100px; }
+    .blob-2 { width: 320px; height: 320px; background: #333; bottom: -80px; right: -80px; animation-delay: 4s; }
+    @keyframes drift { from { transform: translate(0,0); } to { transform: translate(25px,18px); } }
+    main { position: relative; z-index: 1; width: 100%; max-width: 540px; }
+    .header { display: flex; align-items: center; justify-content: center; margin-bottom: 1.5rem; }
+    .logo-img { height: 180px; max-width: 100%; width: auto; object-fit: contain; background: #fff; padding: 6px 10px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.45); }
+    .headline { text-align: center; margin-bottom: 1.75rem; padding: 0 0.5rem; }
+    .headline .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--red); margin-bottom: 0.75rem; }
+    .headline h1 { font-family: 'Fraunces', serif; font-size: clamp(18px, 4vw, 26px); font-weight: 700; line-height: 1.3; color: #fff; }
+    .headline h1 em { font-style: italic; color: var(--red); }
+    .headline .em-tag { display: inline-block; margin-top: 0.6rem; background: rgba(224,32,32,0.15); border: 1px solid rgba(224,32,32,0.35); color: #ff6b6b; border-radius: 100px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; padding: 4px 16px; }
+    .divider { width: 60px; height: 2px; background: linear-gradient(90deg, var(--red), transparent); margin: 0 auto 1.5rem; }
+    .tabs { display: flex; background: var(--mid); border: 1px solid var(--border); border-radius: 12px; padding: 4px; margin-bottom: 1.25rem; gap: 4px; }
+    .tab-btn { flex: 1; padding: 10px; border: none; border-radius: 9px; background: transparent; color: rgba(255,255,255,0.4); font-family: 'Instrument Sans', sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
+    .tab-btn.active { background: var(--red); color: #fff; }
+    .card { background: var(--mid); border: 1px solid var(--border); border-radius: 20px; padding: 2rem 1.75rem; position: relative; overflow: hidden; }
+    .card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--red), #888, #fff, #888, var(--red)); border-radius: 20px 20px 0 0; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .panel-title { font-family: 'Fraunces', serif; font-size: 22px; font-weight: 700; margin-bottom: 0.4rem; }
+    .panel-sub { font-size: 14px; color: rgba(255,255,255,0.45); margin-bottom: 1.5rem; line-height: 1.5; }
+    .input-row { display: flex; gap: 0; width: 100%; }
+    input[type="email"] { flex: 1; height: 84px; padding: 0 22px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; color: #fff; font-family: 'Instrument Sans', sans-serif; font-size: 17px; outline: none; transition: border-color 0.2s, background 0.2s; }
+    input[type="email"]::placeholder { color: rgba(255,255,255,0.22); }
+    input[type="email"]:focus { border-color: rgba(224,32,32,0.6); background: rgba(255,255,255,0.09); }
+    .submit-btn { height: 52px; align-self: flex-start; margin-left: 6px; padding: 0 14px; border: none; border-radius: 12px; font-family: 'Instrument Sans', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: opacity 0.2s, transform 0.1s; }
+    .submit-btn:active { transform: scale(0.97); }
+    .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #subscribe-btn { background: var(--red); color: #fff; }
+    #subscribe-btn:hover { opacity: 0.85; }
+    #unsubscribe-btn { background: #555; color: #fff; }
+    #unsubscribe-btn:hover { opacity: 0.85; }
+    .note { font-size: 11px; color: rgba(255,255,255,0.25); margin-top: 1rem; text-align: center; }
+    .note.note-telegram { font-size: 15px; color: rgba(255,255,255,0.5); margin-top: 0.6rem; }
+    .note.note-telegram a { color: #ff6b6b; font-weight: 600; }
+    .feedback { display: none; margin-top: 1.25rem; padding: 14px 18px; border-radius: 10px; font-size: 14px; font-weight: 500; text-align: center; animation: popIn 0.35s ease both; }
+    @keyframes popIn { from { opacity:0; transform:scale(0.95); } to { opacity:1; transform:scale(1); } }
+    .feedback.success { background: rgba(224,32,32,0.1); border: 1px solid rgba(224,32,32,0.3); color: #ff6b6b; }
+    .feedback.neutral { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.7); }
+    .feedback.error { background: rgba(255,100,100,0.1); border: 1px solid rgba(255,100,100,0.3); color: #ff8888; }
+    @media (max-width: 480px) {
+      .input-row { flex-direction: column; }
+      input[type="email"] { border-radius: 12px; width: 100%; }
+      .submit-btn { align-self: stretch; margin-left: 0; margin-top: 8px; border-radius: 12px; width: 100%; }
+      .card { padding: 1.5rem 1.1rem; }
+      .logo-img { height: 140px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <main>
+    <div class="header">
+      <img class="logo-img" src="logo-medicina-urgenza.png" alt="Medicina d'Emergenza-Urgenza - Pronto Soccorso e Area Critica, Ospedale San Giovanni Bosco" />
+    </div>
+    <div class="headline">
+      <h1>Newsletter di<br><em>Area Critica e Pronto Soccorso</em><br>dell'Ospedale San Giovanni Bosco di Torino a cura di<br><em>Francesco Panero</em></h1>
+      <span class="em-tag">EM</span>
+    </div>
+    <div class="divider"></div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('subscribe')">✦ Iscriviti</button>
+      <button class="tab-btn" onclick="switchTab('unsubscribe')">← Disiscrizione</button>
+    </div>
+    <div class="card">
+      <div class="panel active" id="panel-subscribe">
+        <p class="panel-title">Iscriviti alla newsletter</p>
+        <p class="panel-sub">Ogni lunedì cinque articoli di medicina d'emergenza-urgenza, sintetizzati in italiano, e il podcast di due minuti.</p>
+        <div class="input-row">
+          <input type="text" id="sub-sito" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" />
+          <input type="email" id="sub-email" placeholder="la-tua@email.com" autocomplete="email" aria-label="Indirizzo email" />
+          <button class="submit-btn" id="subscribe-btn" onclick="handleSubscribe()">Iscriviti →</button>
+        </div>
+        <div class="feedback success" id="sub-success" role="status" aria-live="polite">✓ Iscrizione completata! Benvenuto nella newsletter EM.</div>
+        <div class="feedback error" id="sub-error" role="alert" aria-live="assertive">Qualcosa è andato storto. Riprova tra poco.</div>
+        <p class="note">Nessuno spam. Disiscrizione in qualsiasi momento.</p>
+      </div>
+      <div class="panel" id="panel-unsubscribe">
+        <p class="panel-title">Rimuovi la tua email</p>
+        <p class="panel-sub">Inserisci la tua email per cancellarti automaticamente dalla newsletter.</p>
+        <div class="input-row">
+          <input type="email" id="unsub-email" placeholder="la-tua@email.com" autocomplete="email" aria-label="Indirizzo email" />
+          <button class="submit-btn" id="unsubscribe-btn" onclick="handleUnsubscribe()">Rimuovimi</button>
+        </div>
+        <div class="feedback neutral" id="unsub-success" role="status" aria-live="polite">✓ Rimosso con successo dalla newsletter.</div>
+        <div class="feedback error" id="unsub-error" role="alert" aria-live="assertive">Qualcosa è andato storto. Riprova tra poco.</div>
+        <p class="note">La rimozione è immediata e automatica.</p>
+      </div>
+    </div>
+  </main>
+  <script>
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach((b, i) => {
+        const attiva = (i === 0 && tab === 'subscribe') || (i === 1 && tab === 'unsubscribe');
+        b.classList.toggle('active', attiva);
+        b.setAttribute('aria-selected', attiva ? 'true' : 'false');
+      });
+      document.getElementById('panel-subscribe').classList.toggle('active', tab === 'subscribe');
+      document.getElementById('panel-unsubscribe').classList.toggle('active', tab === 'unsubscribe');
+    }
+
+    // Chi arriva dal link "Disiscriviti" della newsletter (…/#unsub)
+    // vede direttamente il pannello di disiscrizione.
+    if (location.hash === '#unsub') switchTab('unsubscribe');
+
+    const WORKER_URL = 'https://newsletter-em.areacriticaprontosoccorso.workers.dev';
+
+    async function callFunction(endpoint, email, btnId, successId, errorId, rowSelector) {
+      const btn = document.getElementById(btnId);
+      const orig = btn.textContent;
+      btn.textContent = '…'; btn.disabled = true;
+      document.getElementById(successId).style.display = 'none';
+      document.getElementById(errorId).style.display = 'none';
+      try {
+        const res = await fetch(WORKER_URL + '/' + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, website: (document.getElementById('sub-sito') || {}).value || '' })
+        });
+        if (res.ok) {
+          document.querySelector(rowSelector).style.display = 'none';
+          document.getElementById(successId).style.display = 'block';
+        } else { throw new Error(); }
+      } catch {
+        document.getElementById(errorId).style.display = 'block';
+        btn.textContent = orig; btn.disabled = false;
+      }
+    }
+
+    function emailValida(inputId, errorId) {
+      const input = document.getElementById(inputId);
+      const errore = document.getElementById(errorId);
+      if (!input.value.trim() || !input.checkValidity()) {
+        errore.textContent = 'Inserisci un indirizzo email valido.';
+        errore.style.display = 'block';
+        input.focus();
+        return false;
+      }
+      errore.textContent = 'Qualcosa è andato storto. Riprova tra poco.';
+      errore.style.display = 'none';
+      return true;
+    }
+
+    function handleSubscribe() {
+      if (!emailValida('sub-email', 'sub-error')) return;
+      const email = document.getElementById('sub-email').value.trim();
+      callFunction('subscribe', email, 'subscribe-btn', 'sub-success', 'sub-error', '#panel-subscribe .input-row');
+    }
+
+    function handleUnsubscribe() {
+      if (!emailValida('unsub-email', 'unsub-error')) return;
+      const email = document.getElementById('unsub-email').value.trim();
+      callFunction('unsubscribe', email, 'unsubscribe-btn', 'unsub-success', 'unsub-error', '#panel-unsubscribe .input-row');
+    }
+
+    // Il tasto Invio (o il tasto di conferma della tastiera mobile)
+    // equivale al click sul bottone del pannello corrispondente.
+    document.getElementById('sub-email').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); handleSubscribe(); }
+    });
+    document.getElementById('unsub-email').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); handleUnsubscribe(); }
+    });
+  </script>
+</body>
+</html>

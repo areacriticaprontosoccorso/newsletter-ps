@@ -157,6 +157,13 @@ DRY_RUN=1 python podcast.py pubblica     # scrive solo post_facebook_podcast.txt
 
 Il campo `fascia` (1–5, 5 = massimo) è un peso editoriale, **non** l'impact factor grezzo: usare l'IF come numero (NEJM ~96 contro Ann Emerg Med ~5) schiaccerebbe le riviste di urgenza, l'opposto di ciò che serve al digest. La fascia interviene **solo negli spareggi di composizione**: non entra nel prompt di filtro, non tocca il taglio dei candidati e non riordina mai il digest finale, che resta in ordine di rilevanza deciso dal modello. Nella maggior parte dei run non ha alcun effetto; quando interviene, il log riporta lo scambio e il profilo delle fasce.
 
+## Iscrizione con pagina web (preparata, non collegata)
+
+Pagina `index.html` (GitHub Pages) + Worker di Cloudflare in `worker/`, come per POCUS e NIV, ma **con gli
+iscritti solo nel KV di Cloudflare: nessun file con gli indirizzi su GitHub**. `iscritti.py` scarica l'elenco
+al momento dell'invio (`GET /export` con un token) e lo unisce ai destinatari fissi del secret `DESTINATARI`.
+Finché non si fa il collegamento l'invio non cambia. Guida passo passo, prove e limiti: [`worker/README.md`](worker/README.md).
+
 ## Avvisi dei corsi (POCUS e NIV)
 
 Le locandine dei corsi POCUS e NIV compaiono in cima alla mail, e in un post Facebook (programmato alle 14:30). **Una locandina a settimana, a turno**:
