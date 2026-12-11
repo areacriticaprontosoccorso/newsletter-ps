@@ -1,4 +1,4 @@
-"""Instagram: schede essenziali, Reel delle schede, estratto del podcast, API dei Reel (simulata)."""
+"""Instagram: schede essenziali, Reel delle schede, podcast intero ed estratto, API dei Reel (simulata)."""
 import os
 import shutil
 import subprocess
@@ -497,6 +497,75 @@ class Ingresso(unittest.TestCase):
         self.assertIsNone(ig.pubblica_reel_podcast("/non/esiste.mp4", None, "x", c, dry_run=True))
         c2 = cfg_schede(self.d, IG_REEL_PODCAST=False)
         self.assertIsNone(ig.pubblica_reel_podcast(self.img, None, "x", c2, dry_run=True))
+
+
+class PodcastIntero(unittest.TestCase):
+    """Su Instagram il podcast intero in 9:16; Facebook e YouTube con l'estratto."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.src = os.path.join(self.d, "pod.mp4")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "color=c=blue:s=1080x1350:r=5:d=100", "-f", "lavfi", "-i",
+                        "sine=frequency=300:duration=100", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-c:a", "aac", "-shortest", self.src], check=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_video_verticale_intero(self):
+        dest, dur = ig.crea_podcast_verticale(self.src, os.path.join(self.d, "i.mp4"))
+        self.assertAlmostEqual(dur, 100.0, delta=0.3)                 # oltre i 90 s dell'estratto
+        self.assertAlmostEqual(float(durata(dest)), 100.0, delta=0.4)
+        self.assertEqual(durata(dest, "stream=width,height").split()[0], "1080,1920")
+
+    def test_troppo_lungo_per_instagram(self):
+        with mock.patch.object(ig, "IG_REEL_MAX_S", 50.0):
+            with self.assertRaises(RuntimeError):
+                ig.crea_podcast_verticale(self.src, os.path.join(self.d, "i.mp4"))
+
+    def test_didascalia(self):
+        d = "NIV — il podcast\nUn estratto: il podcast completo arriva con la newsletter.\n#NIV"
+        self.assertEqual(ig.didascalia_intera(d),
+                         "NIV — il podcast\nLe sintesi scritte e i link agli articoli sono nella newsletter.\n#NIV")
+        self.assertEqual(ig.didascalia_intera("senza frase"), "senza frase")
+
+    def _pubblica(self, **kw):
+        c = cfg_schede(self.d, IG_REEL_PODCAST=True, FB_PAGE_TOKEN="F", **kw)
+        did = "P\nUn estratto: il podcast completo arriva con la newsletter."
+        with mock.patch.object(ig, "pubblica_reel", return_value="IG1") as pr, \
+             mock.patch.object(ig, "_reel_facebook", return_value="FB1") as fb, \
+             mock.patch.object(ig, "_reel_youtube") as yt, \
+             mock.patch.object(ig, "_linkedin"), \
+             mock.patch.object(ig, "_github_disponibile", return_value=False):
+            r = ig.pubblica_reel_podcast(self.src, [[0, 70], [70, 100]], did, c)
+        return r, pr, fb, yt
+
+    def test_instagram_intero_facebook_estratto(self):
+        r, pr, fb, yt = self._pubblica()
+        self.assertEqual(r, "IG1")
+        self.assertTrue(pr.call_args[0][0].endswith("reel-podcast-intero.mp4"))
+        self.assertNotIn("Un estratto", pr.call_args[0][1])
+        self.assertTrue(fb.call_args[0][0].endswith("reel-podcast.mp4"))
+        self.assertIn("Un estratto", fb.call_args[0][1])
+        self.assertLessEqual(float(durata(fb.call_args[0][0])), 90.0)
+
+    def test_spento_torna_all_estratto(self):
+        r, pr, fb, yt = self._pubblica(IG_PODCAST_INTERO=False)
+        self.assertTrue(pr.call_args[0][0].endswith("reel-podcast.mp4"))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "ig", "reel-podcast-intero.mp4")))
+
+    def test_intero_fallito_va_l_estratto(self):
+        with mock.patch.object(ig, "crea_podcast_verticale", side_effect=RuntimeError("ffmpeg")):
+            r, pr, fb, yt = self._pubblica()
+        self.assertEqual(r, "IG1")
+        self.assertTrue(pr.call_args[0][0].endswith("reel-podcast.mp4"))
+
+    def test_solo_instagram_niente_estratto(self):
+        with mock.patch.object(ig, "crea_estratto_podcast") as est:
+            r, pr, fb, yt = self._pubblica(SOLO_REEL={"ig_podcast"})
+        est.assert_not_called()
+        fb.assert_not_called()
+        self.assertTrue(pr.call_args[0][0].endswith("reel-podcast-intero.mp4"))
 
 
 if __name__ == "__main__":

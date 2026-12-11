@@ -12,7 +12,8 @@ usa l'indirizzo che Facebook restituisce. Nulla compare sulla Pagina.
 Oltre al carosello escono due Reel (video 9:16, senza musica salvo un file facoltativo):
   - il Reel delle schede: le stesse diapositive del carosello, una dopo l'altra, ognuna per il
     tempo di leggerla (le schede in un riquadro 4:5 nella zona sicura, fuori dai pulsanti);
-  - solo EM: un estratto di 60-90 s del podcast.
+  - il Reel del podcast: su Instagram il podcast INTERO (fino a 15 minuti, limite dell'API), su
+    Facebook e negli Short di YouTube un estratto di 60-90 s (Facebook non accetta Reel oltre 90 s).
 Le schede di Instagram sono essenziali (titolo + «perche' conta»), diverse da quelle della
 mail e di Facebook.
 
@@ -59,6 +60,10 @@ REEL_SCHEDA_MIN_S, REEL_SCHEDA_MAX_S = 5.0, 8.0
 REEL_PAROLE_AL_SEC = 4.0               # lettura veloce: 3 s fissi + parole / 4
 ESTRATTO_MIN_S, ESTRATTO_STANDARD_S, ESTRATTO_MAX_S = 45.0, 75.0, 87.0   # + 3 s di loghi = 90 s al massimo
 FB_REEL_MIN_S, FB_REEL_MAX_S = 3.0, 90.0   # durata ammessa per i Reel di Facebook
+IG_REEL_MAX_S = 900.0                      # Reel di Instagram via API: da 3 s a 15 minuti
+# Nella didascalia del Reel INTERO la frase sull'estratto (in IG_PODCAST_INTESTAZIONE) diventa questa.
+FRASE_ESTRATTO = "Un estratto: il podcast completo arriva con la newsletter."
+FRASE_INTERO = "Le sintesi scritte e i link agli articoli sono nella newsletter."
 
 
 # ─────────────────────────────── diapositive ───────────────────────────────
@@ -469,6 +474,36 @@ def crea_estratto_podcast(mp4, dest, sezioni=None, chiusura=None, sfondo="#1a1a1
     except subprocess.CalledProcessError as e:
         raise RuntimeError((e.stderr or b"").decode("utf-8", "replace")[-300:] or "ffmpeg") from None
     return dest, durata
+
+
+def crea_podcast_verticale(mp4, dest, sfondo="#1a1a1a"):
+    """Il podcast INTERO in 9:16 per il Reel di Instagram: il video 4:5 nel riquadro sotto la zona
+    coperta dall'app, sopra e sotto lo stesso fotogramma sfocato (come l'estratto). Il video del
+    podcast ha gia' in coda locandine e loghi: non si aggiunge nulla. Restituisce (dest, durata).
+    Solleva se ffmpeg fallisce o se il video supera IG_REEL_MAX_S."""
+    durata = float(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp4],
+        check=True, capture_output=True, text=True).stdout.strip())
+    if not 3.0 <= durata <= IG_REEL_MAX_S:
+        raise RuntimeError(f"podcast di {durata:.0f} s, fuori dai limiti di Instagram (3-{IG_REEL_MAX_S:.0f} s)")
+    graf = (f"[0:v]split=2[a][b];"
+            f"[b]scale={REEL_L}:{REEL_A}:force_original_aspect_ratio=increase,crop={REEL_L}:{REEL_A},"
+            f"boxblur=40:5[bg];[a]scale={LARGHEZZA}:{ALTEZZA}[fg];"
+            f"[bg][fg]overlay=0:{REEL_Y},fps=30,setsar=1,{GAMMA_TV}[v];"
+            f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[au]")
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-filter_complex", graf,
+                        "-map", "[v]", "-map", "[au]", *VIDEO_REEL, dest], check=True, capture_output=True)
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError((e.stderr or b"").decode("utf-8", "replace")[-300:] or "ffmpeg") from None
+    return dest, durata
+
+
+def didascalia_intera(didascalia, cfg=None):
+    """La didascalia del Reel con il podcast intero: la frase «Un estratto: ...» diventa FRASE_INTERO."""
+    vecchia = getattr(cfg, "IG_PODCAST_FRASE_ESTRATTO", FRASE_ESTRATTO)
+    nuova = getattr(cfg, "IG_PODCAST_FRASE_INTERO", FRASE_INTERO)
+    return (didascalia or "").replace(vecchia, nuova)
 
 
 # ──────────────────────────────── didascalia ───────────────────────────────
@@ -1155,8 +1190,9 @@ def pubblica(voci, didascalia, cfg, dry_run=False, parole=None):
 
 
 def pubblica_reel_podcast(mp4, sezioni, didascalia, cfg, dry_run=False, saluti=None):
-    """Reel con l'estratto del podcast (EM e NIV); se YouTube e' attivo, anche il podcast completo.
-    Mai eccezioni. Id, 'dry-run' o None."""
+    """Reel del podcast: su Instagram il podcast INTERO in 9:16 (IG_PODCAST_INTERO=False torna
+    all'estratto), su Facebook e negli Short di YouTube l'estratto di 60-90 s; se YouTube e' attivo,
+    anche il podcast completo come video normale. Mai eccezioni. Id di Instagram, 'dry-run' o None."""
     try:
         if mp4 and os.path.exists(mp4) and _fa(cfg, "yt_completo") and getattr(cfg, "YT_PODCAST_COMPLETO", True):
             os.makedirs(cfg.IG_DIR, exist_ok=True)
@@ -1166,35 +1202,54 @@ def pubblica_reel_podcast(mp4, sezioni, didascalia, cfg, dry_run=False, saluti=N
             _linkedin(mp4, didascalia, cfg, dry_run)
         if not getattr(cfg, "IG_ABILITATO", True) or not getattr(cfg, "IG_REEL_PODCAST", True):
             return None
-        if not (_fa(cfg, "ig_podcast") or _fa(cfg, "fb_podcast") or _fa(cfg, "yt_podcast")):
+        fb_si = _fa(cfg, "fb_podcast") and getattr(cfg, "FB_REEL_PODCAST", True)
+        yt_si = _fa(cfg, "yt_podcast")
+        if not (_fa(cfg, "ig_podcast") or fb_si or yt_si):
             return None
         if not mp4 or not os.path.exists(mp4):
-            log.info("Instagram: nessun video del podcast, niente Reel dell'estratto")
+            log.info("Instagram: nessun video del podcast, niente Reel del podcast")
             return None
         if not dry_run and not configurato(cfg):
             return None
         os.makedirs(cfg.IG_DIR, exist_ok=True)
-        dest, durata = crea_estratto_podcast(mp4, os.path.join(cfg.IG_DIR, "reel-podcast.mp4"), sezioni,
-                                             getattr(cfg, "IG_LOGHI", None),
-                                             getattr(cfg, "COLOR_DARK", "#1a1a1a"), saluti)
-        mb = os.path.getsize(dest) / 1e6
+        ig_dest, ig_testo = None, didascalia
+        if _fa(cfg, "ig_podcast") and getattr(cfg, "IG_PODCAST_INTERO", True):
+            try:
+                ig_dest, dur_i = crea_podcast_verticale(mp4, os.path.join(cfg.IG_DIR, "reel-podcast-intero.mp4"),
+                                                        getattr(cfg, "COLOR_DARK", "#1a1a1a"))
+                ig_testo = didascalia_intera(didascalia, cfg)
+                log.info(f"Instagram: Reel del podcast intero pronto ({dur_i:.0f} s, "
+                         f"{os.path.getsize(ig_dest) / 1e6:.1f} MB)")
+            except Exception as e:
+                log.warning(f"Instagram: podcast intero non preparato ({e}): su Instagram va l'estratto")
+        dest = None
+        if ig_dest is None or fb_si or yt_si:       # l'estratto: Facebook, YouTube, o Instagram di riserva
+            dest, durata = crea_estratto_podcast(mp4, os.path.join(cfg.IG_DIR, "reel-podcast.mp4"), sezioni,
+                                                 getattr(cfg, "IG_LOGHI", None),
+                                                 getattr(cfg, "COLOR_DARK", "#1a1a1a"), saluti)
+            log.info(f"Estratto del podcast pronto ({durata:.0f} s, {os.path.getsize(dest) / 1e6:.1f} MB)")
+        if ig_dest is None:
+            ig_dest = dest
         if dry_run:
             with open(os.path.join(cfg.IG_DIR, "didascalia-podcast.txt"), "w", encoding="utf-8") as f:
-                f.write(taglia_didascalia(didascalia) + "\n")
-            log.info(f"Instagram (prova a vuoto): Reel del podcast {durata:.0f} s, {mb:.1f} MB in {dest}")
-            _reel_facebook(dest, didascalia, cfg, dry_run, "podcast", ai=True)
-            _reel_youtube(dest, didascalia, cfg, dry_run, "podcast", ai=True)
+                f.write(taglia_didascalia(ig_testo) + "\n")
+            log.info(f"Instagram (prova a vuoto): Reel del podcast in {ig_dest}")
+            if fb_si:
+                _reel_facebook(dest, didascalia, cfg, dry_run, "podcast", ai=True)
+            if yt_si:
+                _reel_youtube(dest, didascalia, cfg, dry_run, "podcast", ai=True)
             return "dry-run"
-        log.info(f"Instagram: Reel del podcast pronto ({durata:.0f} s, {mb:.1f} MB)")
         ig = fb = None
         if _fa(cfg, "ig_podcast"):
-            ig = pubblica_reel(dest, didascalia, cfg.IG_USER_ID, token_instagram(cfg),
+            ig = pubblica_reel(ig_dest, ig_testo, cfg.IG_USER_ID, token_instagram(cfg),
                                getattr(cfg, "FB_API_VERSION", "v21.0"), riserva=_github_disponibile())
-        if _fa(cfg, "fb_podcast"):
+        if fb_si:
             fb = _reel_facebook(dest, didascalia, cfg, dry_run, "podcast", ai=True)  # la voce e' sintetica
-        if _fa(cfg, "ig_podcast"):
-            ig = ig or _reel_instagram_da_github(dest, didascalia, cfg) or _reel_instagram_da_facebook(fb, didascalia, cfg)
-        if _fa(cfg, "yt_podcast"):
+        if _fa(cfg, "ig_podcast") and not ig:
+            ig = _reel_instagram_da_github(ig_dest, ig_testo, cfg)
+            if not ig and fb:       # ultima strada: il video di Facebook, che e' l'estratto
+                ig = _reel_instagram_da_facebook(fb, didascalia, cfg)
+        if yt_si:
             _reel_youtube(dest, didascalia, cfg, dry_run, "podcast", ai=True)
         return ig
     except Exception as e:

@@ -124,7 +124,7 @@ IG_DIR          = "instagram"
 IG_INTESTAZIONE = "EM Weekly Digest — Settimana {settimana}/{anno}\nGli articoli più rilevanti per il Pronto Soccorso e l'Area Critica."
 IG_CHIUSURA     = "Sintesi generate con supporto di intelligenza artificiale: verifica sempre la fonte originale. Iscrizione alla newsletter dal link in bio."
 # Reel: stesse diapositive del carosello, una dopo l'altra (IG_REEL_SCHEDE=False lo spegne), ed
-# estratto del podcast di 60-90 s (IG_REEL_PODCAST=False lo spegne). Senza musica; se esiste il
+# Reel del podcast: intero su Instagram, estratto di 60-90 s su Facebook e YouTube (IG_REEL_PODCAST=False lo spegne). Senza musica; se esiste il
 # file IG_MUSICA (senza diritti d'autore: va controllata la licenza) viene messo sotto le schede.
 IG_REEL_SCHEDE  = True
 # Gli stessi Reel (schede ed estratto del podcast) anche sulla Pagina Facebook (FB_PAGE_ID / FB_PAGE_TOKEN);
@@ -134,6 +134,7 @@ IG_REEL_SCHEDE  = True
 FB_REEL = True
 FB_REEL_INVITO = ""
 IG_REEL_PODCAST = True
+IG_PODCAST_INTERO = True   # su Instagram il podcast intero (9:16); Facebook e Short di YouTube restano con l'estratto
 IG_MUSICA       = "musica/sottofondo.mp3"
 # Credito della musica dei Reel, in fondo alla didascalia (solo se il file IG_MUSICA esiste).
 IG_MUSICA_CREDITO = "Musica: «Soft Corporate» di Yuri Megis (CC BY 4.0, freemusicarchive.org)"
