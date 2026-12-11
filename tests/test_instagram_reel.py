@@ -499,6 +499,15 @@ class Ingresso(unittest.TestCase):
         self.assertIsNone(ig.pubblica_reel_podcast(self.img, None, "x", c2, dry_run=True))
 
 
+class DidascaliaIntera(unittest.TestCase):
+    def test_didascalia(self):
+        d = "NIV — il podcast\nUn estratto: il podcast completo arriva con la newsletter.\n#NIV"
+        self.assertEqual(ig.didascalia_intera(d),
+                         "NIV — il podcast\nLe sintesi scritte e i link agli articoli sono nella newsletter.\n#NIV")
+        self.assertEqual(ig.didascalia_intera("senza frase"), "senza frase")
+
+
+@unittest.skipUnless(ha_ffmpeg(), "serve ffmpeg")
 class PodcastIntero(unittest.TestCase):
     """Su Instagram il podcast intero in 9:16; Facebook e YouTube con l'estratto."""
     def setUp(self):
@@ -522,12 +531,6 @@ class PodcastIntero(unittest.TestCase):
         with mock.patch.object(ig, "IG_REEL_MAX_S", 50.0):
             with self.assertRaises(RuntimeError):
                 ig.crea_podcast_verticale(self.src, os.path.join(self.d, "i.mp4"))
-
-    def test_didascalia(self):
-        d = "NIV — il podcast\nUn estratto: il podcast completo arriva con la newsletter.\n#NIV"
-        self.assertEqual(ig.didascalia_intera(d),
-                         "NIV — il podcast\nLe sintesi scritte e i link agli articoli sono nella newsletter.\n#NIV")
-        self.assertEqual(ig.didascalia_intera("senza frase"), "senza frase")
 
     def _pubblica(self, **kw):
         c = cfg_schede(self.d, IG_REEL_PODCAST=True, FB_PAGE_TOKEN="F", **kw)
