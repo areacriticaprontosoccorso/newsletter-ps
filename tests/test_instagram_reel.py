@@ -233,8 +233,10 @@ class Video(unittest.TestCase):
 class RiprovaReel(unittest.TestCase):
     """Se Instagram non riesce a elaborare il video si riprova (tre tentativi); la pubblicazione mai."""
 
-    def esegui(self, esiti_carico, publish_ok=True):
-        chiamate = []
+    def esegui(self, esiti_carico, publish_ok=True, stati_dopo_errore=("ERROR",)):
+        """`stati_dopo_errore`: gli status_code che Instagram mostra, uno dopo l'altro, per un
+        contenitore il cui caricamento ha risposto con un errore (gli altri sono FINISHED)."""
+        chiamate, falliti = [], {}
 
         def chiama(metodo, url, campi, file_path=None, timeout=60):
             chiamate.append(url.split("/v21.0/")[-1])
@@ -244,12 +246,17 @@ class RiprovaReel(unittest.TestCase):
                 if not publish_ok:
                     raise RuntimeError("HTTP 500")
                 return {"id": "REEL"}
+            c = url.split("/")[-1]
+            if c in falliti:
+                stati = falliti[c]
+                return {"status_code": stati.pop(0) if len(stati) > 1 else stati[0]}
             return {"status_code": "FINISHED"}
         esiti = list(esiti_carico)
 
-        def carica(*a, **k):
+        def carica(contenitore, *a, **k):
             e = esiti.pop(0)
             if e:
+                falliti[contenitore] = list(stati_dopo_errore)
                 raise RuntimeError(e)
         with mock.patch.object(ig, "_chiama", chiama), mock.patch.object(ig, "_carica_video", carica), \
              mock.patch.object(ig.time, "sleep") as sleep:
@@ -291,6 +298,49 @@ class RiprovaReel(unittest.TestCase):
         with self.assertLogs("instagram", level="ERROR") as lg:
             self.esegui(["HTTP 400: token scaduto"])
         self.assertIn("caricamento del video", lg.output[0])
+
+
+class CaricamentoConErroreMaVideoArrivato(unittest.TestCase):
+    """Il caricamento risponde «ProcessingFailedError» ma il contenitore e' in elaborazione (14/12):
+    il video e' arrivato, si aspetta invece di rifare tutto."""
+    esegui = RiprovaReel.esegui
+    ERR = 'HTTP 400: {"debug_info":{"retriable":false,"type":"ProcessingFailedError","message":"Request processing failed"}}'
+
+    def test_in_elaborazione_si_aspetta_lo_stesso_contenitore(self):
+        r, ch, sleep = self.esegui([self.ERR], stati_dopo_errore=("IN_PROGRESS", "IN_PROGRESS", "FINISHED"))
+        self.assertEqual(r, "REEL")
+        self.assertEqual(sum(c == "IG/media" for c in ch), 1)            # nessun contenitore nuovo
+        self.assertEqual(sum(c == "IG/media_publish" for c in ch), 1)
+        self.assertNotIn(mock.call(ig.PAUSA_RIPROVA_S), sleep.call_args_list)
+
+    def test_gia_pronto_si_pubblica(self):
+        r, ch, _ = self.esegui([self.ERR], stati_dopo_errore=("FINISHED",))
+        self.assertEqual(r, "REEL")
+        self.assertEqual(sum(c == "IG/media" for c in ch), 1)
+
+    def test_recuperato_ma_poi_rifiutato_si_rifa(self):
+        r, ch, _ = self.esegui([self.ERR, None], stati_dopo_errore=("IN_PROGRESS", "ERROR"))
+        self.assertEqual(r, "REEL")
+        self.assertEqual(sum(c == "IG/media" for c in ch), 2)
+        self.assertEqual(sum(c == "IG/media_publish" for c in ch), 1)
+
+    def test_recuperato_ma_l_attesa_scade_si_rifa(self):
+        orologio = iter(range(0, 10 ** 6, 100))                  # ogni lettura dell'ora: +100 s
+        with mock.patch.object(ig.time, "time", lambda: next(orologio)):
+            r, ch, _ = self.esegui([self.ERR, None], stati_dopo_errore=("IN_PROGRESS",))
+        self.assertEqual(r, "REEL")
+        self.assertEqual(sum(c == "IG/media" for c in ch), 2)
+
+    def test_errore_vero_al_caricamento_non_si_aspetta(self):
+        r, ch, _ = self.esegui(["HTTP 400: token scaduto"], stati_dopo_errore=("IN_PROGRESS",))
+        self.assertIsNone(r)
+        self.assertNotIn("IG/media_publish", ch)
+
+    def test_nessun_errore_nel_log_se_recuperato(self):
+        with self.assertLogs("instagram", level="INFO") as lg:
+            self.esegui([self.ERR], stati_dopo_errore=("IN_PROGRESS", "FINISHED"))
+        self.assertFalse(any(":ERROR:" in x for x in lg.output))
+        self.assertTrue(any("aspetto invece di ricominciare" in x for x in lg.output))
 
 
 class NonAncoraPronto(unittest.TestCase):

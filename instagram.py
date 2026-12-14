@@ -736,17 +736,21 @@ def _errore_di_elaborazione(e):
 
 def _diagnosi_contenitore(contenitore, token, versione):
     """Dopo un rifiuto, chiede a Meta lo stato dettagliato del contenitore e lo scrive nel log
-    (solo per capire il motivo). Mai eccezioni."""
+    (per capire il motivo). Restituisce lo status_code ('' se illeggibile). Mai eccezioni."""
     try:
         info = _chiama("GET", f"https://graph.facebook.com/{versione}/{contenitore}",
                        {"fields": "status_code,status", "access_token": token})
         log.warning(f"Instagram: stato del contenitore {contenitore}: {str(info)[:300]}")
+        return str(info.get("status_code") or "")
     except Exception as e:
         log.warning(f"Instagram: stato del contenitore non leggibile ({str(e)[:150]})")
+        return ""
 
 
 def pubblica_reel(video, didascalia, ig_user_id, token, versione="v21.0", video_url=None, riserva=False):
     """Pubblica un Reel. Restituisce l'id del post, o None se qualcosa non va (errore nel log).
+    Se il caricamento risponde «ProcessingFailedError» ma il contenitore risulta in elaborazione
+    (o gia' pronto), il video e' arrivato: si aspetta la fine dell'elaborazione invece di ricominciare.
     Se Instagram non riesce a elaborare il video, riprova (tre tentativi in tutto) con un
     contenitore nuovo: non c'e' ancora nessun post, quindi niente doppioni. La pubblicazione si
     ripete solo se Instagram dice «non ancora pronto».
@@ -758,6 +762,7 @@ def pubblica_reel(video, didascalia, ig_user_id, token, versione="v21.0", video_
     c, fase = None, ""
     tentativi = len(PAUSE_RIPROVA_S) + 1
     for tentativo in range(1, tentativi + 1):
+        recuperato = False
         try:
             fase = "creazione del contenitore"
             campi = {"media_type": "REELS", "share_to_feed": "true",
@@ -766,14 +771,23 @@ def pubblica_reel(video, didascalia, ig_user_id, token, versione="v21.0", video_
             c = _chiama("POST", f"{base}/media", campi)["id"]
             if not video_url:
                 fase = "caricamento del video"
-                _carica_video(c, video, token, versione)
+                try:
+                    _carica_video(c, video, token, versione)
+                except Exception as e_car:
+                    if not _errore_di_elaborazione(e_car) or \
+                            _diagnosi_contenitore(c, token, versione) not in ("IN_PROGRESS", "FINISHED"):
+                        raise
+                    recuperato = True
+                    log.info("Instagram: il caricamento risponde con un errore ma il video e' arrivato ed e' "
+                             "in elaborazione - aspetto invece di ricominciare")
             fase = "elaborazione"
             _attendi(c, token, versione, attesa_max=ATTESA_REEL_S)
             break
         except Exception as e:
             if c and _errore_di_elaborazione(e):
                 _diagnosi_contenitore(c, token, versione)
-            if tentativo < tentativi and _errore_di_elaborazione(e):
+            # un contenitore recuperato che poi non si chiude (rifiuto o attesa scaduta): se ne fa uno nuovo
+            if tentativo < tentativi and (_errore_di_elaborazione(e) or recuperato):
                 pausa = PAUSE_RIPROVA_S[tentativo - 1]
                 log.warning(f"Instagram: Reel, {fase} non riuscita ({e}) - tentativo {tentativo}, "
                             f"riprovo tra {pausa} s")
