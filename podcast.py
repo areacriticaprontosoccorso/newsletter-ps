@@ -854,6 +854,24 @@ class VoceGemini:
                 inizi.append(parole[trovato][1])
         return inizi
 
+    def punteggi_sezioni(self, parole, sezioni, durata):
+        """Punteggio di ogni sezione (articolo) di un blocco: confini dai tempi delle parole di Whisper
+        (_allinea; sezioni non trovate: stima proporzionale alla lunghezza del testo), poi confronto fra
+        il testo della sezione e le parole sentite fra i suoi confini. Stesso calcolo della verifica
+        finale in podcast_verificato."""
+        locali = self._allinea(parole, sezioni)
+        lung = [len(x) for x in sezioni]
+        for k, x in enumerate(locali):
+            if x is None:
+                locali[k] = locali[k - 1] + durata * lung[k - 1] / max(1, sum(lung))
+        punti = []
+        for k in range(len(sezioni)):
+            i0 = max(0.0, locali[k] - (0.15 if k else 0))
+            i1 = locali[k + 1] - 0.15 if k + 1 < len(locali) else durata
+            sent = "".join(w for w, s0, _ in parole if i0 <= s0 < i1)
+            punti.append(round(difflib.SequenceMatcher(None, _norm(sezioni[k]), _norm(sent)).ratio(), 3))
+        return punti
+
     def uniforma_timbro(self, blocchi):
         """Fra una chiamata e l'altra la voce predefinita esce con un timbro un po'
         diverso (più chiara, più scura). Si porta lo spettro medio di ogni blocco su
@@ -902,7 +920,12 @@ class VoceGemini:
         return gruppi
 
     def _blocco(self, sez_vis, modello):
-        """Un blocco: chiamata, taglio, verifica (fino a PODCAST_TENTATIVI volte)."""
+        """Un blocco: chiamata, taglio, verifica (fino a PODCAST_TENTATIVI volte). Un tentativo va bene
+        se il punteggio del blocco arriva a PODCAST_SOGLIA_WHISPER e ogni sua sezione (articolo) a
+        PODCAST_SOGLIA_SEZIONE: altrimenti si rigenera il blocco (14/12: una sezione a 0,50 in un blocco
+        da 0,85 scartava tutta la voce Gemini senza riprovare). Fra i tentativi si tiene il migliore,
+        prima quelli con tutte le sezioni sopra soglia."""
+        soglia_sez = getattr(cfg, "PODCAST_SOGLIA_SEZIONE", 0.65)
         trascrizione = "\n\n".join(
             numeri_in_parole(re.sub(r"(?i)emergenza-urgenza", "emergenza urgenza", v)) for v in sez_vis)
         completo = (f"### NOTE DI REGIA (da NON leggere)\n{cfg.PODCAST_GEMINI_STILE}\n\n"
@@ -926,13 +949,21 @@ class VoceGemini:
                 log.warning(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: Gemini ha letto "
                             "le note di regia - riprovo senza note")
                 punti, prompt = 0.0, breve
+            sez = self.punteggi_sezioni(parole, sez_vis, len(a) / self.sr)
+            peggiore = min(range(len(sez)), key=lambda k: sez[k])
+            sez_ok = sez[peggiore] >= soglia_sez
             log.info(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: "
-                     f"{len(a) / self.sr:.1f}s, punteggio {punti:.2f}")
-            if migliore is None or punti > migliore[1]:
-                migliore = (a, punti, parole)
-            if punti >= cfg.PODCAST_SOGLIA_WHISPER:
+                     f"{len(a) / self.sr:.1f}s, punteggio {punti:.2f}, sezioni {' '.join(f'{x:.2f}' for x in sez)}")
+            if not sez_ok:
+                log.warning(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: sezione letta male "
+                            f"({sez[peggiore]:.2f}, minimo {soglia_sez}): {sez_vis[peggiore][:50]}"
+                            f"{' - riprovo' if t + 1 < cfg.PODCAST_TENTATIVI else ''}")
+            chiave = (sez_ok, punti)
+            if migliore is None or chiave > migliore[0]:
+                migliore = (chiave, (a, punti, parole))
+            if sez_ok and punti >= cfg.PODCAST_SOGLIA_WHISPER:
                 break
-        return migliore
+        return migliore[1]
 
     def podcast_verificato(self, sezioni):
         """Restituisce audio, istanti (inizio, fine) di ogni sezione, verifica per
