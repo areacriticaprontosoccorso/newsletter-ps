@@ -148,6 +148,59 @@ class TagliaPrimaDelTesto(unittest.TestCase):
             PunteggioComplessivo._voce(self, [0.98, 0.98, 0.72])
 
 
+@unittest.skipUnless(NUMPY, "serve numpy")
+class SezioniNelBlocco(unittest.TestCase):
+    """14/12: una sezione a 0,50 in un blocco da 0,85 scartava tutta la voce Gemini senza riprovare.
+    Ora il controllo per sezione si fa dentro il blocco e un tentativo con una sezione cattiva si ripete."""
+    SEZ = ["Primo, su JAMA: uno studio di prova con molte parole diverse fra loro.",
+           "Terzo, su Stroke: registro con pazienti e risultati chiari per tutti."]
+
+    def _voce(self, confini):
+        """`confini`: per ogni tentativo, l'inizio stimato della seconda sezione (secondi)."""
+        import numpy as np
+        from unittest import mock
+        v = podcast.VoceGemini.__new__(podcast.VoceGemini)
+        v.np, v.sr = np, 100
+        parole = [(" " + w, 0.1 * i, 0.1 * i + 0.05) for i, w in enumerate(" ".join(self.SEZ).split())]
+        v._chiama = mock.Mock(return_value=np.zeros(int(100 * 0.1 * len(parole)), dtype=np.float32))
+        v.rifila = lambda a: a
+        v.trascrivi_parole = lambda a: list(parole)
+        v.taglia_dopo_ultima_parola = lambda a, p: (a, p)
+        v.taglia_prima_del_testo = lambda a, p, primo: (a, p, 0.0)
+        tentativi = iter(confini)
+        v._allinea = lambda p, sez: [0.0, next(tentativi)]
+        return v
+
+    def test_sezione_cattiva_si_riprova_e_si_tiene_il_tentativo_buono(self):
+        n1 = len(self.SEZ[0].split())
+        # tentativo 1: la seconda sezione «comincia» quasi alla fine (resta vuota); tentativo 2: giusto
+        v = self._voce([0.1 * (len(" ".join(self.SEZ).split()) - 1), 0.1 * n1])
+        with self.assertLogs(podcast.log, level="WARNING") as lg:
+            a, punti, parole = v._blocco(self.SEZ, "m")
+        self.assertEqual(v._chiama.call_count, 2)
+        self.assertTrue(any("sezione letta male" in x and "riprovo" in x for x in lg.output))
+        self.assertGreater(punti, 0.9)
+
+    def test_tutto_buono_un_solo_tentativo(self):
+        v = self._voce([0.1 * len(self.SEZ[0].split())])
+        v._blocco(self.SEZ, "m")
+        self.assertEqual(v._chiama.call_count, 1)
+
+    def test_sempre_cattiva_si_tiene_il_migliore_e_la_verifica_finale_decide(self):
+        fine = 0.1 * (len(" ".join(self.SEZ).split()) - 1)
+        v = self._voce([fine, fine, fine])
+        a, punti, parole = v._blocco(self.SEZ, "m")
+        self.assertEqual(v._chiama.call_count, podcast.cfg.PODCAST_TENTATIVI)
+        self.assertGreater(punti, 0.9)          # il blocco intero e' letto bene: solo i confini sono sbagliati
+
+    def test_punteggi_sezioni(self):
+        v = self._voce([0.1 * len(self.SEZ[0].split())])
+        parole = v.trascrivi_parole(None)
+        p = v.punteggi_sezioni(parole, self.SEZ, 0.1 * len(parole))
+        self.assertEqual(len(p), 2)
+        self.assertGreater(min(p), 0.9)
+
+
 class ProtezioniEM(unittest.TestCase):
     """Le protezioni della voce valgono anche per EM (stesso podcast.py)."""
 
