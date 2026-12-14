@@ -55,6 +55,21 @@ class Righe(Base):
         self.assertNotIn("tentativo 1/3", testo)
         self.assertNotIn("x.png", testo)               # warning qualunque: rumore
 
+    def test_strada_di_riserva_non_e_un_problema_se_riesce(self):
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write("2026-12-14 06:55:46,766 [WARNING] Instagram: Reel non pubblicato (caricamento del video: "
+                    "HTTP 400: ProcessingFailedError) - provo un'altra strada\n"
+                    "2026-12-14 06:57:32,837 [INFO] Instagram: Reel pubblicato -> 1815\n")
+        self.assertEqual(avviso.righe_problema(self.log, "2026-12-14 06:10:00"), [])
+
+    def test_strada_di_riserva_fallita_e_un_problema(self):
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write("2026-12-14 06:55:46,766 [WARNING] Instagram: Reel non pubblicato (x) - provo un'altra strada\n"
+                    "2026-12-14 06:57:32,837 [ERROR] Instagram: Reel non pubblicato (video su GitHub: HTTP 403)\n")
+        r = avviso.righe_problema(self.log, "2026-12-14 06:10:00")
+        self.assertEqual(len(r), 1)
+        self.assertIn("video su GitHub", r[0])
+
     def test_righe_ripetute_una_volta_sola(self):
         r = avviso.righe_problema(self.log, "2026-11-08 06:20:00")
         self.assertEqual(sum("Post Facebook" in x for x in r), 1)

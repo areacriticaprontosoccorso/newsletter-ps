@@ -35,8 +35,9 @@ RIGA_LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:,\d+)?) \[(\w+)\] (.*
 WARNING_GRAVE = re.compile(
     r"non pubblicat|non programmat|non inviat|non riuscit|non generat|fallit|impossibile|"
     r"saltat[oa] (?:per|a causa)|rinunc", re.I)
-# ...ma i tentativi ripetuti (al terzo la cosa di solito riesce) non sono un problema.
-WARNING_RUMORE = re.compile(r"tentativo|riprov", re.I)
+# ...ma i tentativi ripetuti (al terzo la cosa di solito riesce) non sono un problema, e nemmeno una
+# strada di riserva che parte: se fallisce anche quella, c'e' una riga ERROR e l'avviso scatta.
+WARNING_RUMORE = re.compile(r"tentativo|riprov|altra strada", re.I)
 MAX_RIGHE = 25
 MAX_CARATTERI_RIGA = 300
 DESTINATARIO_PREDEFINITO_ENV = "AVVISI_EMAIL"
