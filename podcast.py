@@ -865,10 +865,12 @@ class VoceGemini:
             if x is None:
                 locali[k] = locali[k - 1] + durata * lung[k - 1] / max(1, sum(lung))
         punti = []
+        self.sentiti_sezioni = []       # (inizio, fine, testo sentito): serve al log di chi legge male
         for k in range(len(sezioni)):
             i0 = max(0.0, locali[k] - (0.15 if k else 0))
             i1 = locali[k + 1] - 0.15 if k + 1 < len(locali) else durata
             sent = "".join(w for w, s0, _ in parole if i0 <= s0 < i1)
+            self.sentiti_sezioni.append((i0, i1, sent.strip()))
             punti.append(round(difflib.SequenceMatcher(None, _norm(sezioni[k]), _norm(sent)).ratio(), 3))
         return punti
 
@@ -958,6 +960,11 @@ class VoceGemini:
                 log.warning(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: sezione letta male "
                             f"({sez[peggiore]:.2f}, minimo {soglia_sez}): {sez_vis[peggiore][:50]}"
                             f"{' - riprovo' if t + 1 < cfg.PODCAST_TENTATIVI else ''}")
+                # 16/12: tre tentativi a 0,30 e il log non diceva cosa Whisper avesse sentito
+                i0, i1, sent = getattr(self, "sentiti_sezioni", [(0.0, 0.0, "")] * len(sez))[peggiore]
+                log.info(f"    blocco, tentativo {t + 1}: sezione {peggiore + 1} da {i0:.1f}s a {i1:.1f}s; "
+                         f"atteso: «{' '.join(sez_vis[peggiore].split())[:350]}»; "
+                         f"sentito: «{' '.join(sent.split())[:350]}»")
             chiave = (sez_ok, punti)
             if migliore is None or chiave > migliore[0]:
                 migliore = (chiave, (a, punti, parole))

@@ -193,6 +193,16 @@ class SezioniNelBlocco(unittest.TestCase):
         self.assertEqual(v._chiama.call_count, podcast.cfg.PODCAST_TENTATIVI)
         self.assertGreater(punti, 0.9)          # il blocco intero e' letto bene: solo i confini sono sbagliati
 
+    def test_sezione_cattiva_il_log_dice_atteso_e_sentito(self):
+        fine = 0.1 * (len(" ".join(self.SEZ).split()) - 1)
+        v = self._voce([fine] * podcast.cfg.PODCAST_TENTATIVI)
+        with self.assertLogs(podcast.log, level="INFO") as lg:
+            v._blocco(self.SEZ, "m")
+        righe = [x for x in lg.output if "atteso:" in x and "sentito:" in x]
+        self.assertTrue(righe)
+        self.assertIn("sezione 2", righe[0])
+        self.assertIn("Terzo, su Stroke", righe[0])
+
     def test_punteggi_sezioni(self):
         v = self._voce([0.1 * len(self.SEZ[0].split())])
         parole = v.trascrivi_parole(None)
