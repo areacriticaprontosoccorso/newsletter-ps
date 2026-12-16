@@ -331,6 +331,31 @@ class CaricamentoConErroreMaVideoArrivato(unittest.TestCase):
         self.assertEqual(r, "REEL")
         self.assertEqual(sum(c == "IG/media" for c in ch), 2)
 
+    def test_dopo_un_errore_si_aspetta_poco(self):
+        """16/12: contenitori «In Progress» che non finivano mai: 3 x 300 s e poi il limite di Meta."""
+        attese = []
+        originale = ig._attendi
+
+        def spia(c, token, versione, attesa_max=ig.ATTESA_MAX_S):
+            attese.append(attesa_max)
+            return originale(c, token, versione, attesa_max=attesa_max)
+        with mock.patch.object(ig, "_attendi", spia):
+            r, _, _ = self.esegui([self.ERR], stati_dopo_errore=("FINISHED",))
+        self.assertEqual(r, "REEL")
+        self.assertEqual(attese, [ig.ATTESA_RECUPERO_S])
+        self.assertLess(ig.ATTESA_RECUPERO_S, ig.ATTESA_REEL_S)
+
+    def test_senza_errore_l_attesa_resta_lunga(self):
+        attese = []
+        originale = ig._attendi
+
+        def spia(c, token, versione, attesa_max=ig.ATTESA_MAX_S):
+            attese.append(attesa_max)
+            return originale(c, token, versione, attesa_max=attesa_max)
+        with mock.patch.object(ig, "_attendi", spia):
+            self.esegui([None])
+        self.assertEqual(attese, [ig.ATTESA_REEL_S])
+
     def test_errore_vero_al_caricamento_non_si_aspetta(self):
         r, ch, _ = self.esegui(["HTTP 400: token scaduto"], stati_dopo_errore=("IN_PROGRESS",))
         self.assertIsNone(r)
