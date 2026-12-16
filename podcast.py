@@ -693,7 +693,7 @@ class Voce:
             pezzi.append(np.clip(a, -0.98, 0.98))
         audio = self.unisci(pezzi)
         sentito = " ".join(s.text.strip() for s in self.trascrivi(audio, "it"))
-        punteggio = difflib.SequenceMatcher(None, _norm(frase_vis), _norm(sentito)).ratio()
+        punteggio = difflib.SequenceMatcher(None, _norm(frase_vis), _norm(sentito), autojunk=False).ratio()
         return audio, punteggio, sentito
 
     def frase_verificata(self, frase_vis, seme):
@@ -871,7 +871,7 @@ class VoceGemini:
             i1 = locali[k + 1] - 0.15 if k + 1 < len(locali) else durata
             sent = "".join(w for w, s0, _ in parole if i0 <= s0 < i1)
             self.sentiti_sezioni.append((i0, i1, sent.strip()))
-            punti.append(round(difflib.SequenceMatcher(None, _norm(sezioni[k]), _norm(sent)).ratio(), 3))
+            punti.append(round(difflib.SequenceMatcher(None, _norm(sezioni[k]), _norm(sent), autojunk=False).ratio(), 3))
         return punti
 
     def uniforma_timbro(self, blocchi):
@@ -946,7 +946,7 @@ class VoceGemini:
                 log.warning(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: tolti {tolti:.1f}s "
                             "detti prima del testo (istruzioni lette?)")
             sentito = "".join(w for w, _, _ in parole)   # le parole hanno già lo spazio iniziale
-            punti = difflib.SequenceMatcher(None, _norm(" ".join(sez_vis)), _norm(sentito)).ratio()
+            punti = difflib.SequenceMatcher(None, _norm(" ".join(sez_vis)), _norm(sentito), autojunk=False).ratio()
             if regia_letta(sentito, " ".join(sez_vis)):
                 log.warning(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: Gemini ha letto "
                             "le note di regia - riprovo senza note")
@@ -1018,7 +1018,7 @@ class VoceGemini:
         verifica = []
         for k, (i0, i1) in enumerate(confini):
             sent = "".join(w for w, s0, _ in parole_tot if i0 <= s0 < i1)
-            pk = difflib.SequenceMatcher(None, _norm(vis[k]), _norm(sent)).ratio()
+            pk = difflib.SequenceMatcher(None, _norm(vis[k]), _norm(sent), autojunk=False).ratio()
             verifica.append({"frase": vis[k], "sentito": sent.strip(), "punteggio": round(pk, 3)})
         sentito = "".join(w for w, _, _ in parole_tot)
         # Punteggio complessivo: media dei punteggi dei blocchi, pesata sulla lunghezza del testo.
