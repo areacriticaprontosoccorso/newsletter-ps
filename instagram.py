@@ -50,6 +50,7 @@ SFONDO_LOCANDINE = "#ffffff"
 ATTESA_MAX_S = 90                      # attesa massima che Instagram elabori un contenitore
 PAUSA_S = 3
 ATTESA_REEL_S = 300                    # un video si elabora piu' lentamente di una foto
+ATTESA_RECUPERO_S = 60                 # dopo un caricamento in errore: «In Progress» non prova che il video sia arrivato
 
 REEL_L, REEL_A = 1080, 1920            # 9:16
 REEL_Y = 240                           # sopra il riquadro 4:5: la zona che l'app copre col profilo
@@ -750,7 +751,9 @@ def _diagnosi_contenitore(contenitore, token, versione):
 def pubblica_reel(video, didascalia, ig_user_id, token, versione="v21.0", video_url=None, riserva=False):
     """Pubblica un Reel. Restituisce l'id del post, o None se qualcosa non va (errore nel log).
     Se il caricamento risponde «ProcessingFailedError» ma il contenitore risulta in elaborazione
-    (o gia' pronto), il video e' arrivato: si aspetta la fine dell'elaborazione invece di ricominciare.
+    (o gia' pronto), il video potrebbe essere arrivato: si aspetta fino a ATTESA_RECUPERO_S secondi la
+    fine dell'elaborazione invece di ricominciare; se non finisce, nuovo contenitore (poi, se serve,
+    la strada da GitHub).
     Se Instagram non riesce a elaborare il video, riprova (tre tentativi in tutto) con un
     contenitore nuovo: non c'e' ancora nessun post, quindi niente doppioni. La pubblicazione si
     ripete solo se Instagram dice «non ancora pronto».
@@ -778,10 +781,13 @@ def pubblica_reel(video, didascalia, ig_user_id, token, versione="v21.0", video_
                             _diagnosi_contenitore(c, token, versione) not in ("IN_PROGRESS", "FINISHED"):
                         raise
                     recuperato = True
-                    log.info("Instagram: il caricamento risponde con un errore ma il video e' arrivato ed e' "
-                             "in elaborazione - aspetto invece di ricominciare")
+                    # 16/12: «In Progress» e' anche lo stato di un contenitore a cui il video non e' mai
+                    # arrivato: 15 minuti di attesa su tre contenitori, poi il limite di chiamate di Meta
+                    # (#4) bloccava anche la strada da GitHub. Si aspetta poco e, se non finisce, si ricomincia.
+                    log.info("Instagram: il caricamento risponde con un errore ma il contenitore e' in "
+                             f"elaborazione - aspetto invece di ricominciare (al massimo {ATTESA_RECUPERO_S} s)")
             fase = "elaborazione"
-            _attendi(c, token, versione, attesa_max=ATTESA_REEL_S)
+            _attendi(c, token, versione, attesa_max=ATTESA_RECUPERO_S if recuperato else ATTESA_REEL_S)
             break
         except Exception as e:
             if c and _errore_di_elaborazione(e):
