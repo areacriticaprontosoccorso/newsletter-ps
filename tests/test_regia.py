@@ -211,6 +211,43 @@ class SezioniNelBlocco(unittest.TestCase):
         self.assertGreater(min(p), 0.9)
 
 
+@unittest.skipUnless(NUMPY, "serve numpy")
+class TestiLunghi(unittest.TestCase):
+    """16/12: sezioni da 400 caratteri lette quasi bene (Whisper: «Pediatrics» per «Paediatrics»)
+    prendevano 0,30-0,35, perche' difflib con autojunk scarta le lettere frequenti sopra i 200 caratteri.
+    Con autojunk=False lo stesso testo prende 0,98-0,99."""
+    ATTESO = ("Secondo studio, su Paediatrics & Child Health, osservazionale prospettico multicentrico su "
+              "87 bambini in pronto soccorso pediatrico. Il punteggio HEM-POCUS ha mostrato area sotto la "
+              "curva di 0,97 e 0,94, sensibilita' 93% e 90%, specificita' 92% e 86%. Risultati preliminari, "
+              "serve validazione esterna.")
+    SENTITO = ("Secondo studio, su Pediatrics and Child Health, osservazionale prospettico-multicentrico su "
+               "87 bambini in pronto soccorso pediatrico. Il punteggio M-Pocus ha mostrato area sotto la "
+               "curva di 0,97 e 0,94, sensibilita' 93% e 90%, specificita' 92% e 86%. Risultati preliminari, "
+               "serve validazione esterna.")
+
+    def _voce(self):
+        import numpy as np
+        v = podcast.VoceGemini.__new__(podcast.VoceGemini)
+        v.np, v.sr = np, 100
+        v._allinea = lambda p, sez: [0.0]
+        return v
+
+    def test_sezione_lunga_quasi_giusta_non_e_scartata(self):
+        v = self._voce()
+        parole = [(" " + w, 0.1 * i, 0.1 * i + 0.05) for i, w in enumerate(self.SENTITO.split())]
+        p = v.punteggi_sezioni(parole, [self.ATTESO], 0.1 * len(parole))
+        self.assertGreater(p[0], cfg.PODCAST_SOGLIA_WHISPER)
+
+    def test_sezione_lunga_davvero_sbagliata_resta_bassa(self):
+        v = self._voce()
+        altro = ("Il terzo lavoro riguarda un registro di pazienti con ictus ischemico trattati con "
+                 "trombolisi endovenosa, con tempi porta ago e esiti funzionali a novanta giorni nei "
+                 "centri partecipanti, senza alcuna analisi di sottogruppo prespecificata.")
+        parole = [(" " + w, 0.1 * i, 0.1 * i + 0.05) for i, w in enumerate(altro.split())]
+        p = v.punteggi_sezioni(parole, [self.ATTESO], 0.1 * len(parole))
+        self.assertLess(p[0], cfg.PODCAST_SOGLIA_SEZIONE)
+
+
 class ProtezioniEM(unittest.TestCase):
     """Le protezioni della voce valgono anche per EM (stesso podcast.py)."""
 
