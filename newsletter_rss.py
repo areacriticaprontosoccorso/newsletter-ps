@@ -2014,6 +2014,49 @@ def invia_email(oggetto, html_body, allegati=None, media=None):
         return False
 
 
+def rinvia_email(articoli, wl):
+    """Rimanda SOLO la mail di una corsa gia' fatta (ripubblica.py, voce 'email'), con gli articoli,
+    le schede e il podcast di quella corsa: niente Claude o Gemini, niente Facebook, Instagram o
+    Telegram. Va usata con SOLO_EXTRA=1 (workflow: solo_destinatari_extra) per mandare la newsletter
+    ai soli destinatari aggiunti dopo; senza, ai destinatari arriva di nuovo. Con DRY_RUN prepara
+    l'anteprima senza spedire. True se la mail e' partita."""
+    immagini = sorted(str(x) for x in pathlib.Path(cfg.IMG_DIR).glob(
+        f"digest-s{str(wl['settimana']).zfill(2)}-*.png"))
+    try:
+        with open(cfg.PODCAST_ESITO, encoding="utf-8") as f:
+            esito = json.load(f)
+    except Exception:
+        esito = {}
+    podcast = {k: esito[k] for k in ("mp4", "mp3") if esito.get(k) and os.path.exists(esito[k])} \
+        if esito.get("ok") else None
+    candidati = allegati_podcast(podcast, immagini)
+    corsi = avvisi.carica_corsi("em", base_url=cfg.URL_RAW_REPO)
+    oggetto = f"EM Weekly Digest — Settimana {wl['settimana']}/{wl['anno']}"
+    if cfg.DRY_RUN:
+        with open(cfg.DRY_RUN_FILE, "w", encoding="utf-8") as f:
+            f.write(build_html(articoli, podcast_allegato=candidati[0] if candidati else None, corsi=corsi))
+        log.info(f"Email (prova a vuoto): anteprima in {cfg.DRY_RUN_FILE}, podcast "
+                 f"{os.path.basename(candidati[0]) if candidati else 'nessuno'}, "
+                 f"{len(cfg.DESTINATARI)} destinatari{' (solo extra)' if cfg.SOLO_EXTRA else ''}")
+        return True
+    if not cfg.DESTINATARI:
+        log.error("Email: nessun destinatario" + (" (con solo_destinatari_extra il secret "
+                  "DESTINATARI_EXTRA e' vuoto o manca): non rimando nulla" if cfg.SOLO_EXTRA else ""))
+        return False
+    log.info(f"Email: rimando la newsletter della settimana {wl['settimana']}/{wl['anno']} a "
+             f"{len(cfg.DESTINATARI)} destinatari{' (solo extra)' if cfg.SOLO_EXTRA else ''}")
+    ok = False
+    for media in candidati + [None]:
+        if media is None and candidati:
+            log.warning("Invio con il podcast fallito: riprovo senza allegarlo")
+        ok = invia_email(oggetto, build_html(articoli, podcast_allegato=media, corsi=corsi),
+                         allegati=immagini, media=media)
+        if ok:
+            break
+    log.info("=== Email: OK ===" if ok else "=== Email: FALLITO ===")
+    return ok
+
+
 def main():
     cfg.valida_config()
     wl = numero_settimana()

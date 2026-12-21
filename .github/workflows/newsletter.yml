@@ -28,13 +28,17 @@ on:
         type: boolean
         default: false
       ripubblica_cosa:
-        description: "Cosa ripubblicare (con ripubblica_reel): ig_schede, fb_schede, x, ig_podcast, fb_podcast, carosello"
+        description: "Cosa ripubblicare (con ripubblica_reel): ig_schede, fb_schede, x, ig_podcast, fb_podcast, carosello, email (rimanda la mail)"
         type: string
         default: "ig_schede,ig_podcast"
       run_id:
         description: "Facoltativo, con ripubblica_reel: numero della corsa da ripubblicare (dall'indirizzo della pagina del run)"
         type: string
         default: ""
+      solo_destinatari_extra:
+        description: "Con ripubblica_cosa=email: la mail va ai SOLI destinatari del secret DESTINATARI_EXTRA (non a DESTINATARI)"
+        type: boolean
+        default: false
 
 # Evita doppi invii se cron-job.org spara due trigger ravvicinati:
 # il secondo run attende (non cancella) ma non gira in parallelo.
@@ -61,6 +65,8 @@ jobs:
       # Da cron-job.org gli input sono vuoti: il podcast resta attivo (default di config.py).
       PODCAST: ${{ (inputs.podcast == false || inputs.ripubblica_reel) && '0' || '1' }}
       RIPUBBLICA: ${{ inputs.ripubblica_reel && '1' || '' }}
+      # Solo con la voce 'email' di ripubblica: la mail va ai soli DESTINATARI_EXTRA.
+      SOLO_EXTRA: ${{ inputs.solo_destinatari_extra && inputs.ripubblica_reel && '1' || '' }}
       # Motore della voce: 'gemini' (predefinito, API di Google) o 'chatterbox' (modello
       # locale). Si cambia con la variabile di repository PODCAST_MOTORE, senza toccare il codice.
       PODCAST_MOTORE: ${{ vars.PODCAST_MOTORE || 'gemini' }}
@@ -183,6 +189,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
           RIPUBBLICA_COSA: ${{ inputs.ripubblica_cosa }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_TOKEN: ${{ secrets.GMAIL_TOKEN }}
+          DESTINATARI: ${{ secrets.DESTINATARI }}
+          DESTINATARI_EXTRA: ${{ secrets.DESTINATARI_EXTRA }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
