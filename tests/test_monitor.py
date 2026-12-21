@@ -95,6 +95,11 @@ class Iscritti(unittest.TestCase):
         self.assertEqual(monitor.conta_destinatari_em({"DESTINATARI": "a@x.it, b@x.it,,"}), 2)
         self.assertIsNone(monitor.conta_destinatari_em({}))
 
+    def test_destinatari_em_con_extra_senza_doppioni(self):
+        amb = {"DESTINATARI": "a@x.it, b@x.it", "DESTINATARI_EXTRA": "B@x.it, c@x.it,,"}
+        self.assertEqual(monitor.conta_destinatari_em(amb), 3)
+        self.assertEqual(monitor.conta_destinatari_em({"DESTINATARI_EXTRA": "c@x.it"}), 1)
+
 
 class Graph(unittest.TestCase):
     DA = datetime(2026, 11, 2, tzinfo=U)
