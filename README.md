@@ -49,6 +49,7 @@ Da impostare in *Settings → Secrets and variables → Actions*. I valori non s
 | `GMAIL_USER` | Indirizzo Gmail mittente. |
 | `GMAIL_TOKEN` | Token OAuth2 completo (JSON) per l'invio via Gmail. |
 | `DESTINATARI` | Indirizzi email separati da virgola. |
+| `DESTINATARI_EXTRA` | Facoltativo, stesso formato: si somma a `DESTINATARI` (doppioni contati una volta). Serve ad aggiungere indirizzi senza riscrivere `DESTINATARI`, che GitHub non permette di rileggere. |
 | `FB_PAGE_ID` | ID della pagina Facebook. |
 | `FB_PAGE_TOKEN` | Page access token Facebook. |
 | `GEMINI_API_KEY` | Chiave API Gemini (Google AI Studio) per la voce del podcast. Senza, il podcast salta. |

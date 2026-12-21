@@ -232,8 +232,9 @@ def stat_iscritti(n, da, ambiente=None, leggi_file=None):
 
 def conta_destinatari_em(ambiente=None):
     amb = ambiente if ambiente is not None else os.environ
-    n = len([e for e in amb.get("DESTINATARI", "").split(",") if e.strip()])
-    return n or None
+    visti = {e.strip().lower() for chiave in ("DESTINATARI", "DESTINATARI_EXTRA")
+             for e in (amb.get(chiave, "") or "").split(",") if e.strip()}
+    return len(visti) or None
 
 
 def _riga_post_ig(p):

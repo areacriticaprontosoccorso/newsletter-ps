@@ -146,6 +146,7 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_TOKEN: ${{ secrets.GMAIL_TOKEN }}
           DESTINATARI: ${{ secrets.DESTINATARI }}
+          DESTINATARI_EXTRA: ${{ secrets.DESTINATARI_EXTRA }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           # Instagram (carosello): senza questo secret non si pubblica

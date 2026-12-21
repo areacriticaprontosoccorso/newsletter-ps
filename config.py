@@ -28,9 +28,22 @@ GMAIL_USER         = os.environ.get("GMAIL_USER", "")
 GMAIL_TOKEN        = os.environ.get("GMAIL_TOKEN", "")
 # Lista destinatari: secret DESTINATARI, indirizzi separati da virgola.
 # Es.: "a@example.it, b@example.it, c@example.it"
-DESTINATARI        = [
-    e.strip() for e in os.environ.get("DESTINATARI", "").split(",") if e.strip()
-]
+# Secret facoltativo DESTINATARI_EXTRA (stesso formato): si somma al primo senza toccarlo, cosi' si
+# aggiungono indirizzi senza dover riscrivere (e quindi conoscere) la lista di DESTINATARI, che
+# GitHub non permette di rileggere. Doppioni (anche con maiuscole diverse) contati una volta sola.
+def unisci_destinatari(*liste):
+    visti, out = set(), []
+    for testo in liste:
+        for e in (testo or "").split(","):
+            e = e.strip()
+            if e and e.lower() not in visti:
+                visti.add(e.lower())
+                out.append(e)
+    return out
+
+
+DESTINATARI        = unisci_destinatari(os.environ.get("DESTINATARI", ""),
+                                        os.environ.get("DESTINATARI_EXTRA", ""))
 
 # Modalità prova a vuoto: esegue tutta la pipeline (feed, efetch, filtro, sintesi)
 # ma NON invia l'email; scrive l'HTML su file e logga la selezione per esteso.
