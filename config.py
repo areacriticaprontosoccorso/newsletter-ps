@@ -42,8 +42,18 @@ def unisci_destinatari(*liste):
     return out
 
 
-DESTINATARI        = unisci_destinatari(os.environ.get("DESTINATARI", ""),
-                                        os.environ.get("DESTINATARI_EXTRA", ""))
+def lista_destinatari(amb):
+    """DESTINATARI + DESTINATARI_EXTRA; con SOLO_EXTRA=1 (workflow: «solo_destinatari_extra») solo
+    DESTINATARI_EXTRA, per rimandare una newsletter gia' uscita ai soli indirizzi aggiunti dopo.
+    Con SOLO_EXTRA e il secret vuoto la lista resta vuota: mai ripiegare su tutti."""
+    solo = (amb.get("SOLO_EXTRA", "") or "").strip().lower() in ("1", "true", "yes", "si")
+    if solo:
+        return unisci_destinatari(amb.get("DESTINATARI_EXTRA", ""))
+    return unisci_destinatari(amb.get("DESTINATARI", ""), amb.get("DESTINATARI_EXTRA", ""))
+
+
+SOLO_EXTRA         = (os.environ.get("SOLO_EXTRA", "") or "").strip().lower() in ("1", "true", "yes", "si")
+DESTINATARI        = lista_destinatari(os.environ)
 
 # Modalità prova a vuoto: esegue tutta la pipeline (feed, efetch, filtro, sintesi)
 # ma NON invia l'email; scrive l'HTML su file e logga la selezione per esteso.
