@@ -125,5 +125,42 @@ class AccorciaPause(unittest.TestCase):
         self.assertAlmostEqual(len(a) / SR - len(out) / SR, sum(d for _, d in tolti), places=2)
 
 
+@unittest.skipUnless(NUMPY, "serve numpy")
+class TestFruscioInCoda(unittest.TestCase):
+    """s52: un colpo doppio di fruscio alla fine di ogni blocco, attaccato all'ultima parola."""
+
+    def colpo(self):
+        import numpy as np
+        rng = np.random.default_rng(5)
+        return np.concatenate([(0.6 * rng.standard_normal(int(d * SR))).astype(np.float32) if forte
+                               else silenzio(d) for d, forte in ((0.05, True), (0.02, False), (0.09, True))])
+
+    def test_colpo_attaccato_alla_parola_tolto(self):
+        import numpy as np
+        prima, colpo = voce(2.0), self.colpo()
+        a = np.concatenate([prima, colpo, silenzio(0.2)]).astype(np.float32)
+        out, trovati = podcast.togli_fruscio_in_coda(a, SR)
+        self.assertEqual(len(trovati), 1)
+        self.assertEqual(len(out), len(a))
+        self.assertTrue(np.abs(out[len(prima):len(prima) + len(colpo)]).max() == 0)
+        fine = len(prima) - int(0.03 * SR)
+        self.assertTrue((out[:fine] == a[:fine]).all())
+
+    def test_fuori_dalla_coda_non_si_tocca(self):
+        import numpy as np
+        a = np.concatenate([voce(1.0), self.colpo(), voce(3.0)]).astype(np.float32)
+        out, trovati = podcast.togli_fruscio_in_coda(a, SR)
+        self.assertEqual(trovati, [])
+        self.assertTrue((out == a).all())
+
+    def test_consonante_debole_in_coda_resta(self):
+        import numpy as np
+        rng = np.random.default_rng(6)
+        s_finale = (0.02 * rng.standard_normal(int(0.1 * SR))).astype(np.float32)
+        a = np.concatenate([voce(2.0), s_finale, silenzio(0.2)]).astype(np.float32)
+        out, trovati = podcast.togli_fruscio_in_coda(a, SR)
+        self.assertEqual(trovati, [])
+
+
 if __name__ == "__main__":
     unittest.main()

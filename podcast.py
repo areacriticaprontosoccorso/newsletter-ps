@@ -493,6 +493,50 @@ def togli_scatti(a, sr, fr_s=0.01, sil_db=-50.0, soglia_piatto=0.25, max_sentito
     return out, sorted(trovati)
 
 
+def togli_fruscio_in_coda(a, sr, coda_s=1.5, soglia_piatto=0.3, min_s=0.04, unisci_s=0.06, margine_s=0.02):
+    """Toglie i colpi di fruscio che Gemini mette in coda a un blocco della voce (s52: quattro colpi
+    doppi di circa 0,15 s, piu' forti della voce, uno alla fine di ogni blocco). togli_scatti non li
+    vede quando sono attaccati all'ultima parola. Si guarda solo negli ultimi `coda_s` secondi del
+    blocco e si azzerano solo i tratti a spettro piatto (> soglia_piatto) forti almeno quanto la voce
+    (mediana): le consonanti sono meno piatte o piu' deboli. La durata non cambia.
+    Restituisce (audio, [(inizio, durata)])."""
+    import numpy as np
+    wn = int(0.01 * sr)
+    n = len(a) // wn
+    if n < 10:
+        return a, []
+    X = a[:n * wn].reshape(n, wn).astype(np.float64)
+    S = np.abs(np.fft.rfft(X * np.hanning(wn), axis=1)) ** 2 + 1e-12
+    f = np.fft.rfftfreq(wn, 1 / sr)
+    b = (f > 100) & (f < 12000)
+    piatto = np.exp(np.log(S[:, b]).mean(1)) / S[:, b].mean(1)
+    rms = 20 * np.log10(np.sqrt((X ** 2).mean(1)) + 1e-9)
+    voce = rms[rms > -40]
+    if not len(voce):
+        return a, []
+    cand = (piatto > soglia_piatto) & (rms >= np.median(voce))
+    cand[:max(0, n - int(round(coda_s / 0.01)))] = False
+    gruppi = []                                  # [primo frame, ultimo frame, frame di fruscio]
+    for i in np.flatnonzero(cand):
+        if gruppi and i - gruppi[-1][1] - 1 <= int(round(unisci_s / 0.01)):
+            gruppi[-1][1] = i
+            gruppi[-1][2] += 1
+        else:
+            gruppi.append([i, i, 1])
+    out, trovati = a.copy(), []
+    m, sf_max = int(margine_s * sr), int(0.003 * sr)
+    for i0, i1, quanti in gruppi:
+        if quanti < int(round(min_s / 0.01)):
+            continue
+        s0, s1 = max(0, i0 * wn - m), min(len(a), (i1 + 1) * wn + m)
+        sf_ = min(sf_max, (s1 - s0) // 4)
+        out[s0 + sf_:s1 - sf_] = 0
+        out[s0:s0 + sf_] *= np.linspace(1, 0, sf_, dtype=out.dtype)
+        out[s1 - sf_:s1] *= np.linspace(0, 1, sf_, dtype=out.dtype)
+        trovati.append((round(s0 / sr, 2), round((s1 - s0) / sr, 2)))
+    return out, trovati
+
+
 def accorcia_pause(a, sr, max_s=0.8, target_s=0.6, sil_db=-55.0, fr_s=0.01):
     """Le pause piu' lunghe di `max_s` (Gemini a volte tace 1-2 s a meta' di un blocco: nel podcast
     della s49 1,7 s) si accorciano a `target_s` togliendo il centro del silenzio. Restituisce
@@ -939,6 +983,10 @@ class VoceGemini:
         migliore = None
         for t in range(cfg.PODCAST_TENTATIVI):
             a = self.rifila(self._chiama(prompt, modello)).astype(self.np.float32)
+            a, colpi = togli_fruscio_in_coda(a, self.sr)
+            if colpi:
+                log.info(f"    blocco ({len(sez_vis)} sezioni), tentativo {t + 1}: tolti {len(colpi)} colpi "
+                         f"di fruscio in coda ({', '.join(f'{i:.1f}s' for i, _ in colpi)})")
             parole = self.trascrivi_parole(a)
             a, parole = self.taglia_dopo_ultima_parola(a, parole)
             a, parole, tolti = self.taglia_prima_del_testo(a, parole, sez_vis[0])
