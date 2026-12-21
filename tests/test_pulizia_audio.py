@@ -125,6 +125,7 @@ class AccorciaPause(unittest.TestCase):
         self.assertAlmostEqual(len(a) / SR - len(out) / SR, sum(d for _, d in tolti), places=2)
 
 
+@unittest.skipUnless(NUMPY, "serve numpy")
 class TestFruscioInCoda(unittest.TestCase):
     """s52: un colpo doppio di fruscio alla fine di ogni blocco, attaccato all'ultima parola."""
 
