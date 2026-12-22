@@ -15,6 +15,8 @@ newsletter_rss.py le usa; quelle marcate [ATTIVO SUBITO] migliorano già il
 comportamento attuale (prompt, glossario, esempi, limit dei feed).
 """
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import re
 import json
 
@@ -1491,6 +1493,43 @@ def controlla_lint(sintesi, rilevanza="", limite="", abstract=""):
                 "eliminali): " + ", ".join(dubbi)
             )
     return problemi
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# AUGURI (a tempo: compaiono solo nelle uscite fra AUGURI_DAL e AUGURI_AL, poi spariscono da soli)
+# ═══════════════════════════════════════════════════════════════════════════════
+# Voce del podcast (apertura e chiusura), copertina del video (che e' anche la prima immagine di
+# Instagram), testa della mail e didascalie social. AUGURI_TESTO = "" li spegne.
+AUGURI_TESTO = ("Buone feste da parte della Medicina di Emergenza-Urgenza 2 "
+                "dell'Ospedale San Giovanni Bosco di Torino")
+AUGURI_DAL   = "2026-12-22"     # primo e ultimo giorno, compresi (fuso di Roma)
+AUGURI_AL    = "2027-01-03"
+AUGURI_COLORE = "#a3202a"       # fascia con la scritta
+
+
+def auguri_del_giorno(oggi=None):
+    """Il testo degli auguri se `oggi` (data; predefinita: oggi a Roma) e' nel periodo, altrimenti ''."""
+    oggi = oggi or datetime.now(ZoneInfo("Europe/Rome")).date()
+    return AUGURI_TESTO if AUGURI_DAL <= oggi.isoformat() <= AUGURI_AL else ""
+
+
+AUGURI = auguri_del_giorno()
+if AUGURI:
+    # Voce: subito dopo "Benvenuti!" (il nome del reparto e' gia' negli auguri, non si ripete) e prima
+    # di "Alla prossima". Qualche secondo in piu' di durata, per non accelerare la lettura.
+    PODCAST_INTRO = PODCAST_INTRO.replace(
+        " della Medicina d'Emergenza-Urgenza dell'ospedale San Giovanni Bosco di Torino", "").replace(
+        "Benvenuti!", f"Benvenuti! {AUGURI}!", 1)
+    PODCAST_CHIUSURA_SALUTI = f"{AUGURI}! {PODCAST_CHIUSURA_SALUTI}"
+    PODCAST_CHIUSURA = PODCAST_CHIUSURA_AVVISO + " " + PODCAST_CHIUSURA_SALUTI
+    PODCAST_DURATA_MAX += 12
+    # Didascalie di Instagram, da cui derivano quelle di Facebook (Reel), YouTube, LinkedIn e X.
+    IG_INTESTAZIONE = AUGURI + "\n\n" + IG_INTESTAZIONE
+    IG_PODCAST_INTESTAZIONE = AUGURI + "\n\n" + IG_PODCAST_INTESTAZIONE
+    # Post Facebook del podcast (l'unico della settimana) e messaggio per il gruppo.
+    PODCAST_FB_TESTA = AUGURI + "\n\n" + PODCAST_FB_TESTA
+    PODCAST_FB_TESTA_ELENCO = AUGURI + "\n\n" + PODCAST_FB_TESTA_ELENCO
+    POST_GRUPPO = AUGURI + "\n\n" + POST_GRUPPO
 
 
 def valida_config():

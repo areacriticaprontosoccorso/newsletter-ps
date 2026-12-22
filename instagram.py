@@ -272,16 +272,24 @@ def html_copertina_iscrizione(schermata_b64, cfg, larghezza=LARGHEZZA, altezza=A
     invito = getattr(cfg, "IG_COPERTINA_INVITO", "Iscriviti alla newsletter")
     servizio = getattr(cfg, "NOME_SERVIZIO", "")
     indirizzo = re.sub(r"^https?://", "", getattr(cfg, "NEWSLETTER_PAGE_URL", "")).rstrip("/")
+    # Auguri (a tempo, config.AUGURI): fascia in testa; la schermata scende e si accorcia di altrettanto.
+    auguri, alto = getattr(cfg, "AUGURI", ""), 0
+    fascia = ""
+    if auguri:
+        alto = 104
+        fascia = (f'<div style="background:{_e(getattr(cfg, "AUGURI_COLORE", "#a3202a"))};height:{alto}px;'
+                  'display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;'
+                  f'padding:0 60px;color:#fff;font-weight:700;font-size:31px;line-height:1.25;"><span>{_e(auguri)}</span></div>')
     return f"""<!DOCTYPE html>
 <html lang="it"><head><meta charset="UTF-8"></head>
 <body style="margin:0;width:{larghezza}px;height:{altezza}px;background:{_e(scuro)};overflow:hidden;position:relative;font-family:Georgia,'Times New Roman',serif;">
-  <div style="background:{_e(colore)};height:10px;"></div>
+  <div style="background:{_e(colore)};height:10px;"></div>{fascia}
   <div style="text-align:center;padding:34px 60px 0;">
     <div style="font:20px monospace;color:#9fb0b5;letter-spacing:3px;text-transform:uppercase;">{_e(servizio)}</div>
     <div id="t" style="font-weight:700;font-size:82px;line-height:1.05;color:#fff;margin-top:22px;">{_e(titolo)}</div>
     <div id="s" style="font-size:34px;line-height:1.25;color:#d8e0e2;margin-top:16px;font-style:italic;">{_e(sotto)}</div>
   </div>
-  <div style="position:absolute;left:50%;top:336px;margin-left:-280px;width:560px;border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55);background:#111;">
+  <div style="position:absolute;left:50%;top:{336 + alto}px;max-height:{812 - alto}px;margin-left:-280px;width:560px;border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55);background:#111;">
     <div style="height:44px;background:#e9ebec;display:flex;align-items:center;padding:0 16px;box-sizing:border-box;">
       <span style="width:12px;height:12px;border-radius:50%;background:#ff5f57;margin-right:8px;"></span>
       <span style="width:12px;height:12px;border-radius:50%;background:#febc2e;margin-right:8px;"></span>
@@ -415,7 +423,7 @@ def punto_di_taglio(sezioni, massimo=None):
     return min(fini, key=lambda x: abs(x - ESTRATTO_STANDARD_S))
 
 
-SALUTI_MAX_S = 20.0        # oltre, i saluti non entrano nel Reel (qualcosa non torna nei tempi)
+SALUTI_MAX_S = 32.0        # oltre, i saluti non entrano nel Reel (qualcosa non torna nei tempi)
 
 
 def coda_saluti(saluti):
