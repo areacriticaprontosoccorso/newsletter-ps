@@ -139,7 +139,10 @@ def chiavi_da_config(cfg):
 def testo_post(didascalia, cfg):
     """Testo del post: la prima riga della didascalia (titolo e settimana) e pochi hashtag, entro 280
     caratteri. Niente link: X fa pagare di piu' i post che ne contengono."""
-    titolo = (didascalia or "").strip().split("\n")[0].strip()
+    righe = [r.strip() for r in (didascalia or "").split("\n") if r.strip()] or [""]
+    titolo = righe[0]
+    if len(righe) > 1 and titolo == (getattr(cfg, "AUGURI", "") or None):    # auguri in testa: poi il titolo
+        titolo += "\n\n" + righe[1]
     hashtag = getattr(cfg, "X_HASHTAG", "") or " ".join(str(getattr(cfg, "IG_HASHTAG", "")).split()[:3])
     invito = (getattr(cfg, "X_INVITO", "") or "").strip()
     coda = "\n\n".join(p for p in (invito, hashtag.strip()) if p)

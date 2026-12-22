@@ -128,6 +128,13 @@ DRY_RUN=1 python podcast.py pubblica     # scrive solo post_facebook_podcast.txt
 
 ---
 
+## Auguri a tempo
+
+`AUGURI_TESTO` in `config.py` compare solo nelle uscite fra `AUGURI_DAL` e `AUGURI_AL` (giorni compresi,
+ora di Roma), poi sparisce da solo: detto dalla voce del podcast in apertura e in chiusura, scritto sulla
+copertina del video e sulla prima immagine di Instagram, in testa alla mail e alle didascalie social.
+Per riusarlo basta cambiare testo e date; `AUGURI_TESTO = ""` lo spegne.
+
 ## Trappole note
 
 - **Token Gmail OAuth scaduto** — se l'app OAuth di Google è in modalità *Testing*, il refresh token scade dopo 7 giorni. Serve pubblicare l'app (o rigenerare il token). È stata la causa di invii falliti in passato.

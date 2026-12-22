@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("DRY_RUN", "1")
@@ -100,6 +101,11 @@ class TestPodcast(unittest.TestCase):
 
 class TestCodaVideo(unittest.TestCase):
     """La voce di chiusura corre sulle locandine e finisce ai loghi."""
+
+    def setUp(self):         # saluti di sempre, anche nei giorni in cui config.AUGURI li allunga
+        p = mock.patch.object(cfg, "PODCAST_CHIUSURA_SALUTI", "Alla prossima.")
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_piano_voce_lunga_si_divide_fra_le_locandine(self):
         import podcast

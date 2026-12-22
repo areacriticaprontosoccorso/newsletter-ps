@@ -1244,6 +1244,10 @@ def html_copertina(articoli, wl):
                 logo = (f'<img src="data:{mime};base64,{base64.b64encode(f.read()).decode()}" '
                         f'style="height:130px;border-radius:6px;"/>')
             break
+    auguri = getattr(cfg, "AUGURI", "")
+    fascia = (f'<div style="background:{getattr(cfg, "AUGURI_COLORE", "#a3202a")};flex:none;padding:20px 60px;'
+              f'text-align:center;font-family:Georgia,serif;font-size:32px;font-weight:700;line-height:1.3;'
+              f'color:#ffffff;">{nr.esc(auguri)}</div>') if auguri else ""
     righe = "".join(
         f'<div style="display:flex;gap:20px;">'
         f'<div style="font-family:monospace;font-size:32px;color:{cfg.COLOR_ACCENT};'
@@ -1257,6 +1261,7 @@ def html_copertina(articoli, wl):
 <body style="margin:0;width:{VIDEO_L}px;height:{VIDEO_A}px;background:{cfg.COLOR_DARK};
              overflow:hidden;display:flex;flex-direction:column;">
   <div style="background:{cfg.COLOR_ACCENT};height:12px;flex:none;"></div>
+  {fascia}
   <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;
               padding:56px 70px 50px;">
     <div>
