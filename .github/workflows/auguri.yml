@@ -1,0 +1,58 @@
+name: Auguri di Natale (una tantum)
+
+on:
+  workflow_dispatch:
+    inputs:
+      modalita:
+        description: "prova = mail solo a te, nulla sui social; invio = pubblica tutto"
+        type: choice
+        options: [prova, invio]
+        default: prova
+      canali:
+        description: "tutti, oppure solo quello da rifare dopo un errore"
+        type: choice
+        options: [tutti, mail, facebook, instagram]
+        default: tutti
+      da_blocco:
+        description: "Solo dopo un errore: blocco da cui ripartire"
+        type: string
+        default: "1"
+
+concurrency:
+  group: auguri
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  auguri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install google-auth-oauthlib==1.4.0 google-auth-httplib2==0.4.0 google-api-python-client==2.198.0
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: python auguri/invia_auguri.py
+        env:
+          MODALITA: ${{ inputs.modalita }}
+          CANALI: ${{ inputs.canali }}
+          DA_BLOCCO: ${{ inputs.da_blocco }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_TOKEN: ${{ secrets.GMAIL_TOKEN }}
+          AVVISI_EMAIL: ${{ secrets.AVVISI_EMAIL }}
+          DESTINATARI: ${{ secrets.DESTINATARI }}
+          DESTINATARI_EXTRA: ${{ secrets.DESTINATARI_EXTRA }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_PAGE_TOKEN: ${{ secrets.IG_PAGE_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-auguri
+          path: auguri_*.mp4
+          if-no-files-found: ignore
