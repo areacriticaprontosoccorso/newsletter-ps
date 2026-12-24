@@ -10,9 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 OGGETTO = "Buon Natale dalla Medicina d'Emergenza-Urgenza"
 TESTO = ["Cari colleghi e amici,",
-         "grazie per averci letto e ascoltato quest'anno. A voi e alle vostre famiglie, "
+         "grazie per averci letto e ascoltato quest'anno. A Voi e alle Vostre famiglie, "
          "i nostri auguri di un sereno Natale e di un felice 2027.",
-         "Un pensiero a chi sarà di turno."]
+         "Un augurio speciale a chi sarà di turno."]
 FIRMA = ["L'équipe della Medicina d'Emergenza-Urgenza", "Ospedale San Giovanni Bosco, Torino"]
 RAW = "https://raw.githubusercontent.com/areacriticaprontosoccorso/{}/main/{}"
 BLOCCO = 90
