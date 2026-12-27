@@ -24,7 +24,9 @@ import json
 # CREDENZIALI E DESTINATARI (letti da variabili d'ambiente — MAI hardcoded)
 # ═══════════════════════════════════════════════════════════════════════════════
 ANTHROPIC_API_KEY  = os.environ.get("ANTHROPIC_API_KEY", "")
-ANTHROPIC_MODEL    = "claude-sonnet-5-5"   # dal 15/11/2026 (prima claude-sonnet-5, stesso prezzo)
+ANTHROPIC_MODEL    = "claude-sonnet-5-6"   # dal 27/12/2026
+# Quanto ragiona il modello (low | medium | high): con Sonnet 5.6 non si puo' spegnere.
+EFFORT_CLAUDE      = "low"
 GMAIL_USER         = os.environ.get("GMAIL_USER", "")
 # Invio tramite OAuth2: il token completo (JSON) sta in GMAIL_TOKEN.
 GMAIL_TOKEN        = os.environ.get("GMAIL_TOKEN", "")
