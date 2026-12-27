@@ -665,11 +665,27 @@ def raccogli_candidati(giorni=None):
 USO_API = {"chiamate": 0, "token_in": 0, "token_out": 0}
 
 
-def thinking_spento(modello):
-    """Il parametro che spegne il ragionamento iniziale. Sonnet 5 accetta {"type": "disabled"};
-    Sonnet 5.5 lo rifiuta (HTTP 400) e vuole {"type": "between_tools"}, che senza strumenti
-    equivale a nessun ragionamento."""
-    return {"type": "between_tools"} if "-5-5" in (modello or "") else {"type": "disabled"}
+def corpo_claude(modello, max_tokens, messaggi, effort=None):
+    """Corpo della richiesta per Sonnet 5.6: il ragionamento non si puo' spegnere (accetta solo
+    "adaptive"; "disabled" e "between_tools" danno HTTP 400), si regola con output_config.effort.
+    Ragionamento e risposta stanno nello stesso max_tokens, quindi il tetto ha un margine: si
+    pagano solo i token usati davvero."""
+    return {
+        "model":         modello,
+        "max_tokens":    min(int(max_tokens * 1.5) + 2000, MAX_TOKENS_TETTO),
+        "thinking":      {"type": "adaptive"},
+        "output_config": {"effort": effort or cfg.EFFORT_CLAUDE},
+        "messages":      messaggi,
+    }
+
+
+def testo_risposta(data):
+    """L'ultimo blocco di testo: la risposta puo' iniziare con blocchi "thinking"."""
+    testi = [b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text"]
+    return next((t.strip() for t in reversed(testi) if t.strip()), "")
+
+
+MAX_TOKENS_TETTO = 20000   # sotto la soglia oltre cui l'API chiede lo streaming
 
 
 def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=None):
@@ -678,17 +694,8 @@ def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=No
     # il 03/08/2026). Il formato JSON e' garantito dal prompt e da
     # _estrai_json_array, che tollera fence markdown e testo di contorno.
     messaggi = [{"role": "user", "content": prompt}]
-    corpo = {
-        "model":      model or cfg.ANTHROPIC_MODEL,
-        "max_tokens": max_tokens,
-        "messages":   messaggi,
-    }
-    if not thinking:
-        # Il ragionamento adattivo e' attivo di default: lo spegniamo, cosi' la risposta e'
-        # solo testo e max_tokens non viene speso in thinking (forma diversa per modello).
-        corpo["thinking"] = thinking_spento(corpo["model"])
-    # Con thinking=True la chiave si omette: il ragionamento adattivo resta attivo e
-    # max_tokens deve lasciargli spazio (MAX_TOKENS_FILTRO_FINALE).
+    corpo = corpo_claude(model or cfg.ANTHROPIC_MODEL, max_tokens, messaggi,
+                         effort="medium" if thinking else None)
     if system:
         corpo["system"] = system
     payload = json.dumps(corpo).encode("utf-8")
@@ -706,41 +713,31 @@ def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=No
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=240) as r:
                 data = json.loads(r.read().decode("utf-8"))
             uso = data.get("usage") or {}
             USO_API["chiamate"] += 1
             USO_API["token_in"] += int(uso.get("input_tokens") or 0)
             USO_API["token_out"] += int(uso.get("output_tokens") or 0)
-            # Estrai il primo blocco di tipo "text" (Sonnet 5 puo' anteporre
-            # blocchi "thinking": content[0] non e' garantito essere testo).
-            blocchi = data.get("content", [])
-            testo = next((b.get("text", "") for b in blocchi if b.get("type") == "text"), "")
-            if (not testo and data.get("stop_reason") == "max_tokens"
-                    and any(b.get("type") == "thinking" for b in blocchi) and not corpo.get("_piu_spazio")):
-                # Il modello ha ragionato fino al limite senza scrivere la risposta (Sonnet 5.5 puo'
-                # ragionare anche con il ragionamento iniziale spento): riprovo una volta con piu' spazio.
-                corpo["max_tokens"], corpo["_piu_spazio"] = min(max(corpo["max_tokens"] * 3, 8000), 32000), True
-                log.warning(f"Anthropic API: risposta finita nel ragionamento ({uso.get('output_tokens')} token), "
-                            f"riprovo con max_tokens={corpo['max_tokens']}")
-                payload = json.dumps({k: v for k, v in corpo.items() if not k.startswith("_")}).encode("utf-8")
+            fine = data.get("stop_reason")
+            log.info(f"Claude: {uso.get('input_tokens')} token in, "
+                     f"{uso.get('output_tokens')} token out (stop: {fine})")
+            if fine == "refusal":
+                raise RuntimeError(f"Claude ha rifiutato la richiesta: {data.get('stop_details')}")
+            testo = testo_risposta(data)
+            if fine == "max_tokens" and corpo["max_tokens"] < MAX_TOKENS_TETTO:
+                # ragionamento + risposta non sono stati nel tetto: una ripetizione al massimo
+                log.warning(f"Anthropic API: risposta troncata a {corpo['max_tokens']} token, "
+                            f"riprovo con max_tokens={MAX_TOKENS_TETTO}")
+                corpo["max_tokens"] = MAX_TOKENS_TETTO
+                payload = json.dumps(corpo).encode("utf-8")
                 continue
             if not testo:
-                raise RuntimeError(
-                    f"Nessun blocco di testo nella risposta API (stop_reason={data.get('stop_reason')}, "
-                    f"blocchi={[b.get('type') for b in blocchi]}, token_out={uso.get('output_tokens')})")
-            return testo.strip()
+                raise RuntimeError(f"Nessun blocco di testo nella risposta API (stop_reason={fine})")
+            return testo
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8")
             ultimo_errore = f"Anthropic API errore {e.code}: {body[:400]}"
-            if e.code == 400 and "thinking" in corpo and "between_tools" in body + json.dumps(corpo["thinking"]) \
-                    and not corpo.get("_riprovato"):
-                # Forma del parametro thinking non accettata da questo modello: provo l'altra, una volta.
-                altra = {"type": "disabled"} if corpo["thinking"]["type"] == "between_tools" else {"type": "between_tools"}
-                log.warning(f"Anthropic API: thinking {corpo['thinking']} rifiutato, riprovo con {altra}")
-                corpo["thinking"], corpo["_riprovato"] = altra, True
-                payload = json.dumps({k: v for k, v in corpo.items() if not k.startswith("_")}).encode("utf-8")
-                continue
             if e.code == 429 or 500 <= e.code < 600:
                 attesa = 2 ** attempt
                 log.warning(f"{ultimo_errore} — retry tra {attesa}s ({attempt+1}/4)")
