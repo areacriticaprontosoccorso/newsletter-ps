@@ -45,6 +45,11 @@ class Modello(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "rifiutato"):
                 nr.chiama_claude("x")
 
+    def test_intervallo_attaccato_non_blocca_il_podcast(self):
+        import podcast
+        trovati = podcast.numeri_fonte({"abstract": "AUC 0.775 (95% CI 0.748,0.803)"})
+        self.assertTrue({0.775, 0.748, 0.803} <= trovati)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -109,7 +109,7 @@ _RE_NUM_FONTE = re.compile(r"\d+(?:[.,]\d+)*(?:[    ]\d{3}(?!\d))*")
 _RE_NUM_COPIONE = re.compile(r"\d+(?:\.\d{3})*(?:,\d+)?")
 
 
-def _interpretazioni(s):
+def _letture(s):
     """Un numero scritto all'inglese o all'italiana può voler dire cose diverse
     (8,115 = 8115 oppure 8.115): si tengono tutte le letture."""
     s = re.sub(r"[    ]", "", s)
@@ -127,6 +127,16 @@ def _interpretazioni(s):
     else:
         out.add(float(s))
     return out
+
+
+def _interpretazioni(s):
+    """Le letture di un numero. Se la stringa non e' un numero solo, ma due attaccati da una
+    virgola (es. un intervallo di confidenza «0.748,0.803»), si leggono uno per uno invece di
+    far fallire il podcast."""
+    try:
+        return _letture(s)
+    except ValueError:
+        return {float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)}
 
 
 def numeri_fonte(a):
