@@ -1447,20 +1447,41 @@ def parametri_esearch(giorni=None):
 
 
 def _canon_numero(tok):
-    # "12,450" (migliaia all'inglese) -> "12450"; "0,5" o "0.5" -> "0.5"
-    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", tok):
+    # "12,450" (migliaia all'inglese) -> "12450"; "0,5", "0.5" o "0,775" -> decimale
+    # (le migliaia non iniziano mai per zero)
+    if re.fullmatch(r"[1-9]\d{0,2}(?:,\d{3})+", tok):
         return tok.replace(",", "")
     return re.sub("[,\u00b7\u2219\u22c5]", ".", tok)
+
+
+# Due o piu' decimali attaccati da virgole («0.748,0.803», un intervallo di confidenza
+# scritto senza spazio) sono numeri distinti, non un numero solo.
+_RE_DECIMALI_ATTACCATI = re.compile(
+    r"\d+[.\u00b7\u2219\u22c5]\d+(?:,\d+[.\u00b7\u2219\u22c5]\d+)+")
+
+
+def _token_numerici(testo):
+    for tok in _RE_NUMERO.findall(testo or ""):
+        yield from tok.split(",") if _RE_DECIMALI_ATTACCATI.fullmatch(tok) else [tok]
+
+
+def _letture_numero(tok):
+    """Come puo' essere letto un numero della sintesi: in italiano «12.450» sono migliaia e
+    «1,234» un decimale, al contrario dell'abstract inglese."""
+    letture = {_canon_numero(tok), re.sub("[,\u00b7\u2219\u22c5]", ".", tok)}
+    if re.fullmatch(r"[1-9]\d{0,2}(?:\.\d{3})+", tok):
+        letture.add(tok.replace(".", ""))
+    return letture
 
 
 def numeri_non_verificati(testo, abstract):
     """Numeri della sintesi (con decimali o almeno NUMERI_MIN_CIFRE cifre) che non
     compaiono nell'abstract. I numeri in NUMERI_AMMESSI sono esenti."""
-    nell_abstract = {_canon_numero(t) for t in _RE_NUMERO.findall(abstract or "")}
+    nell_abstract = {_canon_numero(t) for t in _token_numerici(abstract)}
     mancanti = []
-    for tok in _RE_NUMERO.findall(testo or ""):
+    for tok in _token_numerici(testo):
         c = _canon_numero(tok)
-        if c in NUMERI_AMMESSI or c in nell_abstract:
+        if c in NUMERI_AMMESSI or _letture_numero(tok) & nell_abstract:
             continue
         if "." not in c and len(c) < NUMERI_MIN_CIFRE:
             continue
