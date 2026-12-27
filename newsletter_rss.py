@@ -15,6 +15,7 @@ import re
 import json
 import time
 import html
+import http.client
 import logging
 from collections import Counter
 from zoneinfo import ZoneInfo
@@ -685,6 +686,7 @@ def testo_risposta(data):
     return next((t.strip() for t in reversed(testi) if t.strip()), "")
 
 
+ATTESA_CLAUDE_S  = 120     # le chiamate durano 5-20 s (prove del 27/12/2026)
 MAX_TOKENS_TETTO = 20000   # sotto la soglia oltre cui l'API chiede lo streaming
 
 
@@ -701,6 +703,7 @@ def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=No
     payload = json.dumps(corpo).encode("utf-8")
     # Retry con backoff su rate-limit (429) e errori server transitori (5xx).
     ultimo_errore = None
+    ritardi = 0
     for attempt in range(4):
         req = urllib.request.Request(
             "https://api.anthropic.com/v1/messages",
@@ -713,7 +716,7 @@ def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=No
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=240) as r:
+            with urllib.request.urlopen(req, timeout=ATTESA_CLAUDE_S) as r:
                 data = json.loads(r.read().decode("utf-8"))
             uso = data.get("usage") or {}
             USO_API["chiamate"] += 1
@@ -744,8 +747,16 @@ def chiama_claude(prompt, max_tokens=1500, system=None, thinking=False, model=No
                 time.sleep(attesa)
                 continue
             raise RuntimeError(ultimo_errore)
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError,
+                http.client.HTTPException) as e:
+            # anche la risposta che non arriva in tempo o si interrompe a meta': urllib
+            # non le trasforma in URLError
             ultimo_errore = f"Anthropic API errore di rete: {e}"
+            if isinstance(e, TimeoutError):
+                # due attese piene al massimo, per non consumare il tempo del run
+                ritardi += 1
+                if ritardi >= 2:
+                    break
             attesa = 2 ** attempt
             log.warning(f"{ultimo_errore} — retry tra {attesa}s ({attempt+1}/4)")
             time.sleep(attesa)
