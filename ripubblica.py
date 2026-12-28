@@ -10,9 +10,10 @@ Workflow di EM, POCUS e NIV (file identico nei tre repository), opzione `ripubbl
   3. rigenera le schede e i Reel con il codice attuale (codifica compresa) e pubblica solo le voci
      di RIPUBBLICA_COSA: ig_schede, fb_schede, x, yt_schede, ig_podcast, fb_podcast, yt_podcast, yt_completo, li_podcast (carosello: 'carosello'). La voce 'email' (POCUS e NIV)
      rimanda la sola mail ai destinatari, se e' fallita: va usata solo in quel caso.
-     La voce 'podcast_email' (solo NIV) rifa' la voce del podcast dal copione GIA' SCRITTO della corsa
+     La voce 'podcast_email' rifa' la voce del podcast dal copione GIA' SCRITTO della corsa
      (podcast/esito.json: niente Claude) e, se riesce, rimanda la mail con il podcast a tutti i
-     destinatari; se la voce viene scartata di nuovo non parte nessuna mail.
+     destinatari; se la voce viene scartata di nuovo non parte nessuna mail. Se la corsa non e'
+     arrivata a scrivere il copione (dipendenze non installate) lo scrive Claude: serve run_id.
 
 Gli articoli, il podcast e le didascalie sono quelli della corsa originale: nessuna chiamata a
 Claude o a Gemini. Con DRY_RUN=1 prepara i file senza pubblicare.
@@ -167,7 +168,7 @@ def scarica(run_id=None, repo=None, base=None, solo_email=False, solo_podcast=Fa
                             "indicato tu il numero del run")
             elif not run_id and not da_rifare:
                 log.info(f"  corsa {rid}: " + ("il podcast e' gia' riuscito" if da_rifare is False
-                                                else "nessun copione salvato") + ", la salto")
+                                                else "nessun copione salvato (per rifarlo indica run_id)") + ", la salto")
                 shutil.rmtree(dest, ignore_errors=True)
                 continue
         if corsa_valida(dati, settimana):
@@ -219,20 +220,34 @@ def file_copione(articoli, percorso):
     return len(testi)
 
 
+def copione_mancante():
+    """True se la corsa non ha lasciato nessun copione: il podcast non era nemmeno partito."""
+    try:
+        with open(cfg.PODCAST_ESITO, encoding="utf-8") as f:
+            return not json.load(f).get("copione")
+    except (OSError, ValueError):
+        return True
+
+
 def podcast_e_mail(articoli, wl):
     """Voce 'podcast_email': rifa' la voce dal copione salvato (nessuna chiamata a Claude) e, solo se
-    il podcast riesce, rimanda la mail con il podcast. 0 se tutto e' andato, 1 altrimenti."""
+    il podcast riesce, rimanda la mail con il podcast. Se il copione non e' mai stato scritto e c'e'
+    la chiave di Claude, lo scrive ora. 0 se tutto e' andato, 1 altrimenti."""
     genera = getattr(nr, "genera_podcast", None)
     rinvia = getattr(nr, "rinvia_email", None)
     if rinvia is None or genera is None or "copione_file" not in inspect.signature(genera).parameters:
         log.error("Podcast: la voce 'podcast_email' non e' disponibile in questo repository")
         return 1
     try:
-        with tempfile.TemporaryDirectory(prefix="copione-") as d:
-            percorso = os.path.join(d, "copione.json")
-            n = file_copione(articoli, percorso)
-            log.info(f"Podcast: rifaccio la voce dal copione salvato ({n} articoli), senza chiamare Claude")
-            podcast = genera(articoli, wl, copione_file=percorso)
+        if copione_mancante() and getattr(cfg, "ANTHROPIC_API_KEY", ""):
+            log.info("Podcast: nella corsa non c'e' un copione salvato, lo scrive Claude")
+            podcast = genera(articoli, wl)
+        else:
+            with tempfile.TemporaryDirectory(prefix="copione-") as d:
+                percorso = os.path.join(d, "copione.json")
+                n = file_copione(articoli, percorso)
+                log.info(f"Podcast: rifaccio la voce dal copione salvato ({n} articoli), senza chiamare Claude")
+                podcast = genera(articoli, wl, copione_file=percorso)
     except Exception as e:
         log.error(f"Podcast: non rigenerato ({e})")
         return 1
@@ -252,7 +267,7 @@ def main():
     log.info(f"=== Ripubblicazione: {', '.join(sorted(voci))}"
              f"{' (prova a vuoto)' if cfg.DRY_RUN else ''} ===")
     radice = scarica(os.environ.get("RUN_ID", "").strip() or None, solo_email=(voci == {"email"}),
-                     solo_podcast=(voci == {"podcast_email"}))
+                     solo_podcast=("podcast_email" in voci))
     rimetti_file(radice)
     _, dati = archivio_della_corsa(".")
     articoli = dati["pubblicati"]

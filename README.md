@@ -268,6 +268,12 @@ Ogni lunedì escono su YouTube il **podcast completo** e due **Shorts**: le sche
 - **Shorts.** Un Short è un video verticale fino a 3 minuti: i Reel (9:16) lo sono e portano `#Shorts` in descrizione. Il podcast completo esce come video normale, con la dichiarazione «contenuto generato con IA» (voce sintetica).
 - **Ripubblicare.** Le voci `yt_schede`, `yt_podcast`, `yt_completo` si scelgono anche nell'opzione *ripubblica_cosa*; come per le altre, ogni voce scelta viene ripubblicata (doppioni se già uscita).
 
+## Podcast non uscito: come recuperarlo
+
+Se la newsletter è partita senza podcast: Actions → EM Weekly Digest → *Run workflow* → spunta **rigenera_podcast** e scrivi in **run_id** il numero della corsa (dall'indirizzo della pagina del run). Riprende articoli e schede di quella corsa, rifà la voce (il copione lo scrive Claude solo se non era stato salvato), **rimanda la mail a tutti i destinatari con il podcast allegato** e lo pubblica su Facebook e Instagram. Se la voce viene scartata non parte nulla.
+
+`installa_ffmpeg.sh` (identico in EM, POCUS e NIV) prova i pacchetti di Ubuntu con un tempo massimo e, se il server è lento, usa la versione pronta da GitHub.
+
 ## LinkedIn (profilo personale)
 
 Il **podcast completo** esce anche sul tuo profilo LinkedIn, con lo stesso testo dei Reel e la nota «Voce generata con intelligenza artificiale». Moduli: `linkedin.py` (Videos API e Posts API, solo libreria standard) e `linkedin_autorizza.py`, uguali nei tre repository. Si spegne con `LI_ABILITATO = False`; senza i secret LinkedIn viene saltato. Nella ripubblicazione la voce è `li_podcast`.

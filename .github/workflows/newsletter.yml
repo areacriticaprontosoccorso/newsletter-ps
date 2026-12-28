@@ -35,8 +35,12 @@ on:
         description: "Facoltativo, con ripubblica_reel: numero della corsa da ripubblicare (dall'indirizzo della pagina del run)"
         type: string
         default: ""
+      rigenera_podcast:
+        description: "Podcast non uscito: lo rifa' per la corsa indicata in run_id (articoli e schede di quella corsa) e, se riesce, rimanda la mail col podcast e lo pubblica su Facebook e Instagram. Con dry_run prepara tutto senza inviare"
+        type: boolean
+        default: false
       solo_destinatari_extra:
-        description: "Con ripubblica_cosa=email: la mail va ai SOLI destinatari del secret DESTINATARI_EXTRA (non a DESTINATARI)"
+        description: "Con ripubblica_cosa=email o rigenera_podcast: la mail va ai SOLI destinatari del secret DESTINATARI_EXTRA (non a DESTINATARI)"
         type: boolean
         default: false
 
@@ -63,10 +67,10 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
       SOLO_FACEBOOK: ${{ inputs.solo_facebook && '1' || '' }}
       # Da cron-job.org gli input sono vuoti: il podcast resta attivo (default di config.py).
-      PODCAST: ${{ (inputs.podcast == false || inputs.ripubblica_reel) && '0' || '1' }}
-      RIPUBBLICA: ${{ inputs.ripubblica_reel && '1' || '' }}
+      PODCAST: ${{ (inputs.podcast == false || inputs.ripubblica_reel && !inputs.rigenera_podcast) && '0' || '1' }}
+      RIPUBBLICA: ${{ (inputs.ripubblica_reel || inputs.rigenera_podcast) && '1' || '' }}
       # Solo con la voce 'email' di ripubblica: la mail va ai soli DESTINATARI_EXTRA.
-      SOLO_EXTRA: ${{ inputs.solo_destinatari_extra && inputs.ripubblica_reel && '1' || '' }}
+      SOLO_EXTRA: ${{ inputs.solo_destinatari_extra && (inputs.ripubblica_reel || inputs.rigenera_podcast) && '1' || '' }}
       # Motore della voce: 'gemini' (predefinito, API di Google) o 'chatterbox' (modello
       # locale). Si cambia con la variabile di repository PODCAST_MOTORE, senza toccare il codice.
       PODCAST_MOTORE: ${{ vars.PODCAST_MOTORE || 'gemini' }}
@@ -107,13 +111,20 @@ jobs:
             ~/.cache/pip
           key: podcast-modelli-v2
 
+      # Serve al podcast e ai Reel. Passo a parte con un ripiego: se il server dei pacchetti e' lento
+      # non consuma il tempo delle altre dipendenze.
+      - name: Installa ffmpeg
+        continue-on-error: true
+        timeout-minutes: 8
+        run: bash installa_ffmpeg.sh
+
       - name: Installa dipendenze podcast
         id: dipendenze_podcast
         if: env.PODCAST == '1'
         continue-on-error: true
         timeout-minutes: 10
         run: |
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version > /dev/null && ffprobe -version > /dev/null
           # Bastano a Gemini TTS: Whisper (verifica), numeri in lettere, audio.
           pip install faster-whisper==1.2.1 num2words==0.5.14 soundfile librosa==0.11.0
 
@@ -179,16 +190,18 @@ jobs:
 
       # Solo con ripubblica_reel: rifà e ripubblica i Reel indicati di una corsa gia' fatta,
       # con gli articoli e il podcast di quella corsa (dall'artifact). Niente mail ne' Telegram.
-      - name: Installa ffmpeg (ripubblicazione)
-        if: env.RIPUBBLICA == '1'
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-
       - name: Ripubblica i Reel
         if: env.RIPUBBLICA == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
-          RIPUBBLICA_COSA: ${{ inputs.ripubblica_cosa }}
+          RIPUBBLICA_COSA: ${{ inputs.rigenera_podcast && 'podcast_email,ig_podcast,fb_podcast,yt_podcast,yt_completo,li_podcast' || inputs.ripubblica_cosa }}
+          # rigenera_podcast: copione (se manca) da Claude, voce Gemini, verifica con Whisper
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PODCAST_DIPENDENZE: ${{ steps.dipendenze_podcast.outcome || 'skipped' }}
+          TQDM_DISABLE: '1'
+          HF_HUB_DISABLE_PROGRESS_BARS: '1'
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_TOKEN: ${{ secrets.GMAIL_TOKEN }}
           DESTINATARI: ${{ secrets.DESTINATARI }}
