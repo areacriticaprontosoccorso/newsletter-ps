@@ -28,6 +28,7 @@ def config_con(dal, al):
     src = re.sub(r'(?ms)^AUGURI_TESTO = .*?(?=^AUGURI_DAL )', lambda m: f"AUGURI_TESTO = {TESTO!r}\n", src)
     src = re.sub(r'(?m)^AUGURI_DAL .*$', f'AUGURI_DAL = "{dal}"', src)
     src = re.sub(r'(?m)^AUGURI_AL .*$', f'AUGURI_AL = "{al}"', src)
+    src = re.sub(r'(?ms)^AUGURI_ALTRI = \[.*?^\]', 'AUGURI_ALTRI = []', src)      # solo il periodo di prova
     ns = {"__file__": cfg.__file__, "__name__": "config_prova"}
     exec(compile(src, cfg.__file__, "exec"), ns)
     return ns

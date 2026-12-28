@@ -50,6 +50,7 @@ import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import auguri_gif
 import config as cfg
 try:                                   # EM
     import newsletter_rss as nr
@@ -1821,6 +1822,7 @@ def genera(archivio=None, copione_file=None):
         _, con_sottotitoli = genera_video(mp3, sezioni, immagini, copertina, mp4,
                                           sottotitoli=ass, locandine=locandine, inizio_corsi=t_corsi)
         esito["sottotitoli"] = con_sottotitoli
+        auguri_gif.apri_video(mp4, cfg)          # solo nel periodo degli auguri, sotto la sigla
         # Per il Reel del podcast: da dove partono i saluti finali (dall'invito ai corsi, se c'e').
         t_saluti = t_corsi
         if t_saluti is None and tempi_parole and len(tempi_parole) >= n_saluti > 0:

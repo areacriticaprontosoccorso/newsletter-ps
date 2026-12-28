@@ -1,4 +1,4 @@
-"""Auguri di Natale, una tantum: mail agli iscritti di EM, POCUS e NIV, Facebook e Instagram.
+"""Auguri una tantum (ora: Capodanno 2027): mail agli iscritti di EM, POCUS e NIV, Facebook e Instagram.
 Il repository e' pubblico: nei log solo conteggi, mai indirizzi."""
 import ast, base64, json, logging, os, re, subprocess, sys, time, urllib.request
 from email.mime.image import MIMEImage
@@ -8,11 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-OGGETTO = "Buon Natale dalla Medicina d'Emergenza-Urgenza"
+OGGETTO = "Buon 2027 dalla Medicina d'Emergenza-Urgenza"
+GIF = "capodanno.gif"
+ALT, EMOJI = "Buon 2027", "\U0001F386"
 TESTO = ["Cari colleghi e amici,",
-         "grazie per averci letto e ascoltato quest'anno. A Voi e alle Vostre famiglie, "
-         "i nostri auguri di un sereno Natale e di un felice 2027.",
-         "Un augurio speciale a chi sarà di turno."]
+         "grazie per continuare a leggerci e ascoltarci. A Voi e alle Vostre famiglie, "
+         "i nostri auguri di un sereno e felice 2027.",
+         "Un augurio speciale a chi è di turno."]
 FIRMA = ["L'équipe della Medicina d'Emergenza-Urgenza", "Ospedale San Giovanni Bosco, Torino"]
 RAW = "https://raw.githubusercontent.com/areacriticaprontosoccorso/{}/main/{}"
 BLOCCO = 90
@@ -63,7 +65,7 @@ def corpo_html(img_src):
     p = "".join(f'<p style="margin:0 0 14px">{t}</p>' for t in TESTO)
     return ('<div style="max-width:640px;margin:auto;font-family:Arial,sans-serif;font-size:16px;'
             'line-height:1.5;color:#1d2b4f">'
-            f'<img src="{img_src}" alt="Buon Natale" style="width:100%;height:auto;display:block">'
+            f'<img src="{img_src}" alt="{ALT}" style="width:100%;height:auto;display:block">'
             f'<div style="padding:20px 8px">{p}<p style="margin:20px 0 0"><b>{FIRMA[0]}</b><br>{FIRMA[1]}</p>'
             '</div></div>')
 
@@ -76,9 +78,9 @@ def messaggio(mittente, bcc):
     alt.attach(MIMEText("\n\n".join(TESTO + ["\n".join(FIRMA)]), "plain", "utf-8"))
     alt.attach(MIMEText(corpo_html("cid:auguri"), "html", "utf-8"))
     msg.attach(alt)
-    img = MIMEImage(Path(__file__).with_name("natale.gif").read_bytes(), _subtype="gif")
+    img = MIMEImage(Path(__file__).with_name(GIF).read_bytes(), _subtype="gif")
     img.add_header("Content-ID", "<auguri>")
-    img.add_header("Content-Disposition", "inline", filename="buon_natale.gif")
+    img.add_header("Content-Disposition", "inline", filename="buon_2027.gif")
     msg.attach(img)
     return msg
 
@@ -89,7 +91,7 @@ def crea_video(dest, larghezza, altezza):
               f"crop={larghezza}:{altezza},gblur=sigma=30,eq=brightness=-0.1[s];"
               f"[b]scale={larghezza}:-2:flags=lanczos[g];[s][g]overlay=(W-w)/2:(H-h)/2,fps=30,format=yuv420p[v]")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ignore_loop", "0",
-                    "-i", str(Path(__file__).with_name("natale.gif")),
+                    "-i", str(Path(__file__).with_name(GIF)),
                     "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-filter_complex", filtro,
                     "-map", "[v]", "-map", "1:a", "-t", "12", "-c:v", "libx264", "-c:a", "aac",
                     "-movflags", "+faststart", dest], check=True)
@@ -102,7 +104,7 @@ def social(canali, invio):
     ig, ig_token = os.environ.get("IG_USER_ID", "").strip(), os.environ.get("IG_PAGE_TOKEN", "").strip() or token
     crea_video("auguri_facebook.mp4", 1280, 720)
     crea_video("auguri_instagram.mp4", 1080, 1920)
-    testo = "\n\n".join([OGGETTO + " \U0001F384", *TESTO[1:], "\n".join(FIRMA)])
+    testo = "\n\n".join([OGGETTO + " " + EMOJI, *TESTO[1:], "\n".join(FIRMA)])
     base = "https://graph.facebook.com/v21.0"
     ok = True
     if "facebook" in canali:

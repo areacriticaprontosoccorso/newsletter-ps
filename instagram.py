@@ -39,6 +39,8 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import auguri_gif
+
 log = logging.getLogger(__name__)
 
 LARGHEZZA, ALTEZZA = 1080, 1350        # 4:5, il formato verticale massimo del feed
@@ -56,6 +58,7 @@ REEL_L, REEL_A = 1080, 1920            # 9:16
 REEL_Y = 240                           # sopra il riquadro 4:5: la zona che l'app copre col profilo
 REEL_COPERTINA_S = 4.0                 # durata delle diapositive nel Reel, in secondi
 REEL_LOCANDINA_S = 4.0
+REEL_AUGURI_S = 3.0                    # la GIF degli auguri in apertura (auguri_gif.py)
 REEL_LOGHI_S = 3.0                     # diapositiva finale con i loghi
 REEL_SCHEDA_MIN_S, REEL_SCHEDA_MAX_S = 5.0, 8.0
 REEL_PAROLE_AL_SEC = 4.0               # lettura veloce: 3 s fissi + parole / 4
@@ -107,6 +110,14 @@ def prepara_diapositive(voci, cartella, prefisso="ig"):
     except Exception as e:
         log.error(f"Instagram: preparazione diapositive interrotta ({e})")
     return fatte
+
+
+def con_auguri(voci, cfg):
+    """Le voci con in testa l'immagine degli auguri, se oggi e' nel periodo della GIF."""
+    if not getattr(cfg, "AUGURI_GIF", ""):
+        return voci
+    f = auguri_gif.immagine(cfg, os.path.join(cfg.IG_DIR, "auguri.png"), LARGHEZZA, ALTEZZA)
+    return [(f, SFONDO_SCHEDE, "auguri")] + list(voci) if f else voci
 
 
 def limita_diapositive(voci, massimo=MAX_DIAPOSITIVE):
@@ -365,6 +376,8 @@ def durate_reel(tipi, parole=None):
                                     max(REEL_SCHEDA_MIN_S, 3.0 + n / REEL_PAROLE_AL_SEC)), 2))
         elif t == "copertina":
             durate.append(REEL_COPERTINA_S)
+        elif t == "auguri":
+            durate.append(REEL_AUGURI_S)
         elif t == "loghi":
             durate.append(REEL_LOGHI_S)
         else:
@@ -1144,6 +1157,8 @@ def _reel_schede(file, tipi, parole, didascalia, cfg, dry_run):
         didascalia = con_credito_musica(didascalia, cfg)
         crea_reel(file, durate_reel(tipi, parole), dest, getattr(cfg, "COLOR_DARK", "#1a1a1a"),
                   getattr(cfg, "IG_MUSICA", None))
+        if tipi and tipi[0] == "auguri":
+            auguri_gif.apri_video(dest, cfg)
         mb = os.path.getsize(dest) / 1e6
         if dry_run:
             log.info(f"Instagram (prova a vuoto): Reel delle schede {mb:.1f} MB in {dest}")
@@ -1178,7 +1193,7 @@ def pubblica(voci, didascalia, cfg, dry_run=False, parole=None):
     try:
         if not getattr(cfg, "IG_ABILITATO", True):
             return None
-        voci = limita_diapositive(voci)
+        voci = limita_diapositive(con_auguri(voci, cfg) if voci else voci)
         if not voci:
             log.info("Instagram: niente da pubblicare")
             return None

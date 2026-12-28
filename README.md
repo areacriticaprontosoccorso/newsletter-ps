@@ -135,6 +135,8 @@ ora di Roma), poi sparisce da solo: detto dalla voce del podcast in apertura e i
 copertina del video e sulla prima immagine di Instagram, in testa alla mail e alle didascalie social.
 Per riusarlo basta cambiare testo e date; `AUGURI_TESTO = ""` lo spegne.
 
+Periodi successivi in `AUGURI_ALTRI`: dall\'1 al 14 gennaio 2027 il testo è «Buon 2027…» con la GIF `auguri/capodanno.gif`, in testa alla mail, prima immagine del carosello, primi 3 secondi di Reel e video del podcast (`auguri_gif.py`, uguale nei tre repository) e, per POCUS e NIV, prima della newsletter su Telegram.
+
 ## Trappole note
 
 - **Token Gmail OAuth scaduto** — se l'app OAuth di Google è in modalità *Testing*, il refresh token scade dopo 7 giorni. Serve pubblicare l'app (o rigenerare il token). È stata la causa di invii falliti in passato.
