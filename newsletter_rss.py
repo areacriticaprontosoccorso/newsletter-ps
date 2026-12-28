@@ -1879,11 +1879,16 @@ def pubblica_facebook(immagini, articoli, wl):
     return False
 
 
-def genera_podcast(archivio=None):
+def genera_podcast(archivio=None, wl=None, copione_file=None):
     """Esegue 'podcast.py genera' in un processo separato, con un tempo massimo
     (cfg.PODCAST_TIMEOUT_MAIL): se la voce si blocca il processo viene chiuso e la
-    newsletter parte comunque. Restituisce {"mp4": percorso, "mp3": percorso} (solo i
-    file esistenti) o None."""
+    newsletter parte comunque. Con `copione_file` (array JSON) usa quel copione e salta Claude.
+    ripubblica.py passa gli articoli e `wl` al posto del percorso, come in POCUS e NIV: l'archivio
+    e' quello della settimana, rimesso al suo posto dalla corsa originale.
+    Restituisce {"mp4": percorso, "mp3": percorso} (solo i file esistenti) o None."""
+    if wl is not None and not isinstance(archivio, str):
+        archivio = os.path.join(cfg.ARCHIVIO_DIR, cfg.ARCHIVIO_FILE.format(
+            settimana=str(wl["settimana"]).zfill(2), anno=wl["anno"]))
     if not getattr(cfg, "PODCAST_ABILITATO", False):
         return None
     if not cfg.PODCAST_DIPENDENZE_OK:
@@ -1896,7 +1901,8 @@ def genera_podcast(archivio=None):
         os.remove(cfg.PODCAST_ESITO)          # mai leggere l'esito di una corsa precedente
     except OSError:
         pass
-    comando = [sys.executable, script, "genera"] + (["--archivio", archivio] if archivio else [])
+    comando = [sys.executable, script, "genera"] + (["--archivio", archivio] if archivio else []) \
+        + (["--copione", copione_file] if copione_file else [])
     log.info(f"Generazione del podcast (al massimo {cfg.PODCAST_TIMEOUT_MAIL // 60} minuti)...")
     inizio = time.time()
     try:

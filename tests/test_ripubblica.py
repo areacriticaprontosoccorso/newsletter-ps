@@ -295,7 +295,28 @@ class PodcastEmail(unittest.TestCase):
         nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
         with tempfile.TemporaryDirectory() as d:
             self._repo(d, {"ok": False})
-            with self._cfg(d), mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR"):
+            with self._cfg(d), mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR"), \
+                    mock.patch.object(rp.cfg, "ANTHROPIC_API_KEY", ""):
+                self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
+        self.assertEqual(chiamate["mail"], 0)
+
+    def test_podcast_mai_partito_il_copione_lo_scrive_claude(self):
+        for esito in (None, {"ok": False}):
+            nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
+            with self.subTest(esito=esito), tempfile.TemporaryDirectory() as d:
+                self._repo(d, esito)
+                with self._cfg(d), mock.patch.object(rp, "nr", nr), \
+                        mock.patch.object(rp.cfg, "ANTHROPIC_API_KEY", "k"):
+                    self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 0)
+            self.assertIsNone(chiamate["copione"])
+            self.assertEqual(chiamate["mail"], 1)
+
+    def test_copione_salvato_ma_sbagliato_non_chiama_claude(self):
+        nr, chiamate = self._finto_nr({"mp4": "x.mp4"})
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d, {"copione": ["solo uno"]})
+            with self._cfg(d), mock.patch.object(rp, "nr", nr), self.assertLogs(rp.log, "ERROR"), \
+                    mock.patch.object(rp.cfg, "ANTHROPIC_API_KEY", "k"):
                 self.assertEqual(rp.podcast_e_mail(self.ART, self.WL), 1)
         self.assertEqual(chiamate["mail"], 0)
 
