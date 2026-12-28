@@ -1560,6 +1560,11 @@ def build_html(articoli, podcast_allegato=None, corsi=None):
         f'font-family:Georgia,serif;font-size:18px;font-weight:700;line-height:1.4;color:#ffffff;">'
         f'{esc(cfg.AUGURI)}</td></tr>'
     ) if cfg.AUGURI else ""
+    if cfg.AUGURI_GIF:      # la GIF sta nel repository: non pesa sugli allegati
+        riga_auguri = (
+            f'<tr><td style="padding:0;line-height:0;"><img src="{esc(cfg.URL_RAW_REPO + cfg.AUGURI_GIF)}" '
+            f'alt="{esc(cfg.AUGURI)}" width="640" style="display:block;width:100%;height:auto;border:0;" /></td></tr>'
+        ) + riga_auguri
     riga_podcast = (
         f'      <tr><td style="background:#fbf3e4;padding:14px 32px;border-bottom:1px solid #e8dcc6;">'
         f'<span style="font-family:monospace;font-size:10px;font-weight:700;letter-spacing:2px;'

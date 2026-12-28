@@ -1526,17 +1526,34 @@ def controlla_lint(sintesi, rilevanza="", limite="", abstract=""):
 AUGURI_TESTO = ("Buone feste da parte della Medicina di Emergenza-Urgenza 2 "
                 "dell'Ospedale San Giovanni Bosco di Torino")
 AUGURI_DAL   = "2026-12-22"     # primo e ultimo giorno, compresi (fuso di Roma)
-AUGURI_AL    = "2027-01-03"
+AUGURI_AL    = "2026-12-31"
 AUGURI_COLORE = "#a3202a"       # fascia con la scritta
+# Periodi successivi: (dal, al, testo, emoji di Telegram, GIF). La GIF va in testa alla mail, sulla prima
+# immagine del carosello, in apertura di Reel e video del podcast e su Telegram (auguri_gif.py).
+AUGURI_ALTRI = [
+    ("2027-01-01", "2027-01-14",
+     "Buon 2027 da parte della Medicina di Emergenza-Urgenza 2 "
+     "dell'Ospedale San Giovanni Bosco di Torino", "🎆", "auguri/capodanno.gif"),
+]
+AUGURI_GIF_SEC   = 3            # secondi in apertura dei video: la sigla ne dura quasi 4
+AUGURI_GIF_FERMO = 2.0          # secondo della GIF usato come immagine ferma
+
+
+def periodo_auguri(oggi=None):
+    """(testo, emoji, GIF) del periodo in cui cade `oggi` (predefinita: oggi a Roma), o tre stringhe vuote."""
+    oggi = (oggi or datetime.now(ZoneInfo("Europe/Rome")).date()).isoformat()
+    for dal, al, testo, emoji, gif in [(AUGURI_DAL, AUGURI_AL, AUGURI_TESTO, "🎄", "")] + AUGURI_ALTRI:
+        if testo and dal <= oggi <= al:
+            return testo, emoji, gif
+    return "", "", ""
 
 
 def auguri_del_giorno(oggi=None):
     """Il testo degli auguri se `oggi` (data; predefinita: oggi a Roma) e' nel periodo, altrimenti ''."""
-    oggi = oggi or datetime.now(ZoneInfo("Europe/Rome")).date()
-    return AUGURI_TESTO if AUGURI_DAL <= oggi.isoformat() <= AUGURI_AL else ""
+    return periodo_auguri(oggi)[0]
 
 
-AUGURI = auguri_del_giorno()
+AUGURI, AUGURI_EMOJI, AUGURI_GIF = periodo_auguri()
 if AUGURI:
     # Voce: subito dopo "Benvenuti!" (il nome del reparto e' gia' negli auguri, non si ripete) e prima
     # di "Alla prossima". Qualche secondo in piu' di durata, per non accelerare la lettura.

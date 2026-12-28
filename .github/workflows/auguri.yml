@@ -1,6 +1,8 @@
-name: Auguri di Natale (una tantum)
+name: Auguri di Capodanno (una tantum)
 
 on:
+  schedule:
+    - cron: '7 9 1 1 *'      # 1 gennaio, 10:07 ora di Roma; negli anni dopo il 2027 non invia
   workflow_dispatch:
     inputs:
       modalita:
@@ -36,9 +38,9 @@ jobs:
           python-version: '3.11'
       - run: pip install google-auth-oauthlib==1.4.0 google-auth-httplib2==0.4.0 google-api-python-client==2.198.0
       - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - run: python auguri/invia_auguri.py
+      - run: 'if [ "$(date +%Y)" -le 2027 ]; then python auguri/invia_auguri.py; else echo "Periodo finito"; fi'
         env:
-          MODALITA: ${{ inputs.modalita }}
+          MODALITA: ${{ github.event_name == 'schedule' && 'invio' || inputs.modalita }}
           CANALI: ${{ inputs.canali }}
           DA_BLOCCO: ${{ inputs.da_blocco }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
