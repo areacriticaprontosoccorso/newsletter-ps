@@ -840,9 +840,12 @@ def _github_disponibile():
                 and os.environ.get("REEL_URL_GITHUB", "1") != "0")
 
 
-def _reel_instagram_da_github(video, didascalia, cfg):
-    """Strada di riserva (prima di quella da Facebook): se il caricamento diretto del Reel fallisce,
-    il file viene messo per qualche minuto come allegato di una release del repository (pubblico) e
+def _reel_instagram_da_github(video, didascalia, cfg, prima=False):
+    """Pubblica il Reel facendolo scaricare a Instagram da GitHub. Per il podcast intero e' la PRIMA
+    strada (`prima=True`): il caricamento diretto falliva ogni volta (14, 16, 28 e 30/12/2026) e faceva
+    perdere circa 7 minuti. Per gli altri Reel e' la riserva se il caricamento diretto fallisce.
+    Con `prima` un fallimento e' solo un avviso nel log, perche' segue il caricamento diretto.
+    Il file viene messo per qualche minuto come allegato di una release del repository (pubblico) e
     Instagram lo scarica da quell'indirizzo. La release si cancella sempre a fine tentativo.
     Serve GH_TOKEN con permesso contents: write (nel workflow); senza, o con REEL_URL_GITHUB=0,
     non fa nulla. Mai eccezioni. Id o None."""
@@ -863,13 +866,17 @@ def _reel_instagram_da_github(video, didascalia, cfg):
                        check=True, capture_output=True, text=True, env=env, timeout=300)
         creata = True
         url = f"https://github.com/{repo}/releases/download/{tag}/{nome}"
-        log.info("Instagram: riprovo il Reel facendo scaricare il video da un indirizzo pubblico (GitHub)")
+        log.info(f"Instagram: {'pubblico' if prima else 'riprovo'} il Reel facendo scaricare il video da un "
+                 "indirizzo pubblico (GitHub)")
         return pubblica_reel(None, didascalia, cfg.IG_USER_ID, token_instagram(cfg),
-                             getattr(cfg, "FB_API_VERSION", "v21.0"), video_url=url)
-    except subprocess.CalledProcessError as e:
-        log.error(f"Instagram: Reel non pubblicato (video su GitHub: {(e.stderr or '')[:200].strip()})")
+                             getattr(cfg, "FB_API_VERSION", "v21.0"), video_url=url, riserva=prima)
     except Exception as e:
-        log.error(f"Instagram: Reel non pubblicato (dal video su GitHub: {str(e)[:200]})")
+        motivo = (e.stderr or "") if isinstance(e, subprocess.CalledProcessError) else str(e)
+        testo = f"Instagram: Reel non pubblicato (dal video su GitHub: {motivo[:200].strip()})"
+        if prima:
+            log.warning(testo + " - provo un'altra strada")
+        else:
+            log.error(testo)
     finally:
         shutil.rmtree(cartella, ignore_errors=True)
         if creata:
@@ -1271,7 +1278,8 @@ def pubblica_reel_podcast(mp4, sezioni, didascalia, cfg, dry_run=False, saluti=N
                                                  getattr(cfg, "IG_LOGHI", None),
                                                  getattr(cfg, "COLOR_DARK", "#1a1a1a"), saluti)
             log.info(f"Estratto del podcast pronto ({durata:.0f} s, {os.path.getsize(dest) / 1e6:.1f} MB)")
-        if ig_dest is None:
+        intero = ig_dest is not None
+        if not intero:
             ig_dest = dest
         if dry_run:
             with open(os.path.join(cfg.IG_DIR, "didascalia-podcast.txt"), "w", encoding="utf-8") as f:
@@ -1283,13 +1291,19 @@ def pubblica_reel_podcast(mp4, sezioni, didascalia, cfg, dry_run=False, saluti=N
                 _reel_youtube(dest, didascalia, cfg, dry_run, "podcast", ai=True)
             return "dry-run"
         ig = fb = None
+        da_github = intero and _github_disponibile()     # il podcast intero parte da GitHub
         if _fa(cfg, "ig_podcast"):
-            ig = pubblica_reel(ig_dest, ig_testo, cfg.IG_USER_ID, token_instagram(cfg),
-                               getattr(cfg, "FB_API_VERSION", "v21.0"), riserva=_github_disponibile())
+            if da_github:
+                ig = _reel_instagram_da_github(ig_dest, ig_testo, cfg, prima=True)
+            if not ig:
+                ig = pubblica_reel(ig_dest, ig_testo, cfg.IG_USER_ID, token_instagram(cfg),
+                                   getattr(cfg, "FB_API_VERSION", "v21.0"),
+                                   riserva=_github_disponibile() and not da_github)
         if fb_si:
             fb = _reel_facebook(dest, didascalia, cfg, dry_run, "podcast", ai=True)  # la voce e' sintetica
         if _fa(cfg, "ig_podcast") and not ig:
-            ig = _reel_instagram_da_github(ig_dest, ig_testo, cfg)
+            if not da_github:       # altrimenti GitHub e' gia' stato provato per primo
+                ig = _reel_instagram_da_github(ig_dest, ig_testo, cfg)
             if not ig and fb:       # ultima strada: il video di Facebook, che e' l'estratto
                 ig = _reel_instagram_da_facebook(fb, didascalia, cfg)
         if yt_si:
